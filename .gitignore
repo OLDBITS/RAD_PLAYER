@@ -38,3 +38,6 @@ build/
 
 # biblioteca de terceiros (msxgl, com LICENSE proprio) - fica so na maquina local
 msxgl/
+
+# releases .COM publicadas (RELEASES\Rnn)
+!RELEASES/**/*.COM
