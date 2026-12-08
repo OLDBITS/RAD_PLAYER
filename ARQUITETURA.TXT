@@ -1,0 +1,182 @@
+RAD_PLAYER - arquitetura (etapa 1)
+==================================
+Legenda:  [MEDIDO] visto/compilado aqui   [FONTE] lido em arquivo local/web   [MEMORIA] de memoria, NAO verificado
+
+0. O que o prompt assume e o MSX nao tem
+-----------------------------------------
+ prompt/skill (PC)                 MSX (este projeto)
+ PIT 8253 canal 0, INT 08h/1Ch     Nao existe. Tick = interrupcao do VDP (50/60 Hz) via gancho H.TIMI (FD9Fh)
+ OPL em 388h/389h (388h/38Ah)      MoonSound: FM1 C4h/C5h, FM2 C6h/C7h, onda 7Eh/7Fh        [FONTE opl4tech.txt:40-50]
+ INT 23h / Ctrl+C                  MSX-DOS: restaurar H.TIMI e silenciar OPL antes de voltar (warm boot = jp 0)
+ ponteiros near/far de 16 bits     Z80: 64 KB; paginas de 16 KB; mapper por portas FCh-FFh
+ 18.2 Hz a encadear                H.TIMI ja e encadeado: salvar os 5 bytes do gancho e chamar o original
+
+1. Arquitetura geral (modulos)
+-------------------------------
+ src\crt0.s     .COM em 0100h, gsinit, volta ao DOS                                  [MEDIDO: COM comeca com CD = call gsinit]
+ src\opl.h/.c   driver FM (esta etapa)                                               [MEDIDO: compila, 1518 B com opltest]
+ src\rad_format.h / rad_load.c   estruturas + leitura/validacao do .RAD   (etapa 3)
+ src\timer.h/.c                  H.TIMI + divisor fracionario                (etapa 4)
+ src\rad_play.c                  maquina de estados tick/row, efeitos         (etapa 4)
+ src\main.c                      CLI, tela texto, ESC                         (etapa 5)
+ src\opltest.c                   teste do driver (toca escala C4..C5)
+ Fluxo:  main -> rad_load(arquivo) -> opl_reset -> timer_install(isr=rad_tick) -> loop de UI ate ESC
+         -> timer_remove -> opl_reset -> DOS.   A ISR e a UNICA que escreve no OPL durante a musica
+         (UI so le o estado da musica) -> nao precisa de exclusao mutua entre main e ISR.
+
+2. Modelo de memoria (RAM mapper)   [etapa B: FEITO e medido]
+----------------------------------------------------------------
+ Desenho (a mapper como MEMORIA, nao como "janela de copia lenta": skill msx-mapper-heap, MAPPER_ESTUDO.TXT):
+ - .COM em 0100h (crt0_dos do MSXgl). Codigo + dados + um buffer de 19 KB na TPA, TUDO abaixo de 8000h: a PAGINA 2 (8000h-BFFFh) e a
+   janela da mapper e nada nosso mora la; pilha e sistema ficam na pagina 3. O build.ps1 RECUSA o build se os dados passarem de 8000h
+   (pegou o erro na hora: 8426h com um buffer de 24 KB).   [MEDIDO: dados terminam em 7E32h, folga ~460 B]
+ - Dados da musica em SEGMENTOS da mapper do DOS 2 (EXTBIO D=4 E=1/E=2, ALL_SEG/FRE_SEG, GET_P2/PUT_P2; modulo dos_mapper.c do MSXgl).
+   O segmento k e mapeado na pagina 2 e o Z80 le direto (mesma velocidade da RAM, sem copia).
+ - FATIAS COM SOBREPOSICAO: o segmento k guarda os bytes [k*13312, k*13312+16384) do arquivo (3 KB de sobreposicao). Um pattern mede no
+   maximo 64 linhas x (1 + 9 celulas x 4 B) = 2368 B < 3072, entao todo pattern que COMECA na fatia k TERMINA dentro do segmento k: o cursor
+   nunca troca de segmento no meio de um pattern. Custo: 23% de espaco. Sem divisao: indice da fatia por subtracao repetida (<= 4 passos).
+   O cabecalho (tabelas, <= 2 KB) fica no buffer da TPA; os patterns na mapper. Limite do arquivo: 65535 B (offsets de 16 bits) = 5 fatias.
+ - Carga: cada fatia e lida DIRETO do arquivo para a janela (SeekHandle + ReadHandle com buffer em 8000h). Funciona porque o DOS 2 acessa o
+   buffer "no segmento que estava na pagina quando a funcao foi chamada" (System Spec. 2.3.1) e restaura a paginacao ao voltar (2.4).
+   [MEDIDO openMSX: leitura direta funciona; DOS vivo depois; 2a execucao igual]
+ - A pagina 2 ORIGINAL do DOS e guardada antes da 1a troca e devolvida em TODA saida: normal (ESC/Ctrl-C=03h), erro, e o abort do DOS
+   (_DEFAB -> aborth.s -> rad_release). rad_release() tambem libera os segmentos. [MEDIDO: ver 4 execucoes seguidas e 2 aborts reais, abaixo]
+ - PLANO B (sem mapper, sem segmentos livres suficientes, ou /T): o arquivo inteiro no buffer de 19 KB da TPA. Se o mapper nao tem segmentos
+   mas o arquivo cabe na TPA, cai para a TPA sozinho; se nao cabe, erro com os numeros ("need 4, free 1"). Arquivo > 19 KB sem mapper: erro.
+ - A tela mostra a linha "Mem  : RAM mapper, N seg" ou "TPA buffer".
+ - Medicoes (openMSX, CIEL, 1 MB):
+     os 7 arquivos reais pela mapper (1 a 2 segmentos): escritas no FM IGUAIS ao modelo Python (7693 a 46 034 escritas);
+     sinteticos (FERRAMENTAS\mkbigrad.py, patterns densos de 2368 B): BIG58 = 51 919 B, 4 segmentos, todos os 24 patterns: 56 622 escritas
+       iguais; STRADDLE (pattern 5 comeca 40 B antes da fronteira da fatia 0/1): 22 848 iguais; BIG17 pela mapper e por /T: iguais;
+     tempo pela mapper == TPA (mediana 17,0 / p95 33,5 / max 67,2 ms; 50,00 Hz);
+     escassez simulada (-DTEST_LEAVE=n): com 1 livre: 1 segmento usa mapper, 2 segmentos cai para a TPA, 4 segmentos da erro; com 0 livres:
+       tudo <= 19 KB vai para a TPA;
+     SEM VAZAMENTO: com exatamente 4 livres (BIG58 precisa de 4) 4 execucoes seguidas OK, e 2 aborts REAIS do DOS (-DTEST_ABORT: o _CONOUT
+       detecta o Ctrl-C) seguidos de execucao normal OK; o DOS responde ("VER") depois de toda saida.
+ - O que o openMSX NAO deu: a maquina de 128 KB (Sanyo PHC-70FD2) sobe em Disk BASIC com a imagem de HD usada; a escassez foi simulada no
+   programa. Expert 3 / MoonSound reais nao testados.
+ - LICOES (medidas): (1) o crt0 NAO zera a area de dados: `if (path[0])` leu 0xFF e o nome do arquivo nunca foi copiado (a skill ja avisava:
+   toda estatica precisa de valor inicial ANTES do primeiro uso); (2) o DOS corrompe IX/IY em toda chamada (spec 2.3.1) e as funcoes de arquivo
+   por handle do MSXgl chamam o BDOS sem salvar o IX (o SDCC usa IX como ponteiro de quadro): src\dosx.s tem thunks que salvam/restauram IX/IY
+   sem mexer em A/DE/HL; (3) com esses thunks a queda era so o item (1), mas os thunks ficam porque o risco (2) e real (spec).
+
+3. Chip FM
+-----------
+ - OPL2 (9 canais, 2 operadores) em FM banco 1, modo NEW=0 (reg 05h do banco 2 = 0).      [FONTE opl4tech.txt]
+ - Para acessar a parte de onda: reg 05h banco 2 bits 0 e 1 = 1 (so a deteccao faz isso).    [FONTE opl4tech.txt:57-61]
+ - Deteccao: (a) teste de timer (status & E0h: 00h antes, C0h depois do Timer 1)  [MEDIDO: funciona no openMSX]
+             (b) ID do OPL4 = wave reg 02h bits 7..5 = 1                                   [MEDIDO: openMSX respondeu "OPL4 (MoonSound) detected"]
+ - *** IRQ: a linha de IRQ do OPL4 chega ao /INT do MSX. Iniciar o Timer 1 (reg 04h = 21h) sem DI e sem
+   limpar o flag travou o programa (medido: PC preso na BIOS/kernel, SP caindo; sequencia de chamadas
+   parou na 4a escrita). Regra: teste de timer SEMPRE entre DI e (reg 04h = 80h) + EI. O player NAO deve
+   usar os timers do OPL; o tick vem do VDP (H.TIMI).                      [MEDIDO openMSX; causa = hipotese coerente com a medicao]
+ - Delays (corrigido): opl4tech.txt diz FM = 17 ciclos do clock mestre apos endereco e 56 apos dado
+   (33,87 MHz -> ~0,5 us e ~1,65 us) e "num Z80A esperar BUSY nunca e necessario" (BUSY so vale com NEW2=1;
+   7 MHz/R800 precisam).  Um OUT do Z80 a 3,58 MHz ja dura ~3 us, entao 1 leitura de folga (padrao atual 1 e 8,
+   generoso) basta; os "6 e 35 leituras" da skill sao de ISA de PC e NAO se aplicam.     [FONTE opl4tech.txt:163-173, 585-598]
+ - Clock FM do OPL4 = 49716 Hz (igual ao OPL3), NAO 44100 Hz (44100 Hz e a parte PCM).
+   [MEDIDO: gravei o WAV do OPLTEST no openMSX e medi a frequencia de 8 notas: com a tabela de 44100 saiu x1,123 (=49716/44100);
+    com a tabela de 49716 saiu 260,5..521,5 Hz contra 261,8..523,5 Hz ideais (~-0,4%, resolucao da janela). Eu tinha afirmado 44100
+    de memoria: ERRADO. O OPL4_SAMPLER ja usava 49716 (Do5 = F-num 690, bloco 4).]
+   Tabela 49716 (padrao): C345 C#365 D387 D#410 E435 F460 F#488 G517 G#547 A580 A#615 B651 (bloco 4)
+   Tabela 44100 (-DOPL_FS=44100, so experimento): 389 412 436 462 490 519 550 583 617 654 693 734.
+   Formula: fnum = round(f * 2^(20-bloco) / Fs).
+ - Mapeamento: operadores 00,01,02,08,09,0A,10,11,12 (modulador) e +03 (portadora).       [FONTE skill.txt]
+ - Volume: TL = 63 - (63 - TLbase) * vol / 64 (vol 0..64 do RAD); em conexao aditiva (rC0 bit0) escala tambem o modulador.
+ - Key-On: limpa o bit 5 antes de nova nota (retrigger do ADSR).
+
+4. Formato .RAD v1.1   (validado em 7 arquivos reais de "RAD Files\")
+---------------------------------------------------------------------
+ Online so ha a especificacao do RAD 2.x (versao 21h); o v1 "e significativamente diferente".   [FONTE]
+ Layout abaixo: proposto de memoria e CONFERIDO por parser (scratchpad radcheck.py/radinst.py) em
+ 8LAME, ADITUP_1, HILLZONE, KABOOM, PEVIL, SUBWAVE, TEMP2K.RAD:
+   [MEDIDO] assinatura + versao 10h nos 7; cabecalho termina exatamente onde comeca a 1a pattern
+   [MEDIDO] cada pattern termina exatamente no inicio da seguinte (ou fim do arquivo) nos 7 -> estrutura de
+            linha/canal/nota/efeito/parametro esta CERTA.
+   [MEDIDO] ordem dos 11 bytes do instrumento = CARRIER PRIMEIRO (hipotese A "modulador primeiro" daria
+            4 portadoras com attack 0 e 3 com TL 63 = inaudiveis; carrier primeiro: 0).
+   [MEDIDO] bits 6..4 do byte de canal sempre 0; canal 0..8; linhas crescentes (max 63); 1 referencia da order list
+            aponta para pattern vazia (offset 0) em HILLZONE -> valida (64 linhas de silencio).
+   [MEDIDO] nenhuma order list dos 7 arquivos tem marcador de salto (bit 7): esse comportamento segue [MEMORIA].
+   [MEDIDO 7/7] rad_load.c (C no MSX) == parser Python em tamanho, velocidade, inst, order, pats, hdr_end, rows, cells, notes, keyoff, fx.
+   [NAO MEDIDO] semantica dos efeitos (so a contagem por valor) e ordem cE0/mE0 (ambos so valem 0..3).
+   Notas vistas: nibble 0..12 e 15 (13 e 14 nunca aparecem). Efeitos vistos: 1,2,3,A,C,D,F (5 nunca aparece).
+
+   00h  "RAD by REALiTY!!"   16 bytes (assinatura)
+   10h  versao               1 byte = 10h
+   11h  flags                bit7 = ha descricao; bit6 = timer lento (18,2 Hz, senao 50 Hz) [bit6 = 0 nos 7]; bits4..0 = velocidade inicial (3,5,6 vistos)
+   ..   descricao            texto terminado em 00h (so se bit7); 01h = quebra de linha
+   ..   instrumentos         repete: numero (1..31; 00h = fim) + 11 bytes  (11..26 instrumentos nos arquivos)
+          ordem dos 11 bytes: 23 20 43 40 63 60 83 80 C0 E3 E0  (carrier, modulador, ..., = opl_inst_t em opl.h)
+   ..   order list           1 byte tamanho + entradas; bit7 = marcador de salto (alvo = valor & 7Fh)
+   ..   32 x uint16 LE       offsets (a partir do inicio do arquivo) das patterns; 0 = vazia
+   pattern: linhas ate o bit7 da linha; cada linha: byte (bit7 = ultima, bits5..0 = no da linha),
+            depois canais: byte (bit7 = ultimo, bits3..0 = canal 0..8) + 2 bytes:
+              b1: bit7 = instrumento bit4, bits6..4 = oitava, bits3..0 = nota (0 nada, 1..12, 15 = key-off)
+              b2: bits7..4 = instrumento bits3..0, bits3..0 = efeito; se efeito != 0 vem 1 byte de parametro
+ (Diferenca ja confirmada no v2.x: notas 1..12 = C# ate C, e 15 = key-off.)    [FONTE pagina v2]
+ No v1.1 o tempo e velocidade (ticks/linha) + timer fixo (50 Hz ou 18,2 Hz): nao ha BPM [MEMORIA].
+
+5. Timer no MSX (etapa 4: FEITO, com mudanca de projeto)
+---------------------------------------------------------
+ - PROJETO INICIAL (gancho H.TIMI com ISR) REJEITADO. Motivo [FONTE spec MSX-DOS 2, 2.5, linhas 540-550]: ao entrar uma
+   interrupcao a paginacao da RAM NAO e refeita; a rotina pode ver qualquer segmento nas paginas 0, 1 e 2 e so pode
+   assumir a pagina 3. Durante chamadas ao DOS o kernel ocupa a pagina 0 (codigo) e a 2 (dados) [spec 1.x/2.3.1].
+   [MEDIDO openMSX] com codigo/dados em 4000h-BCFFh o gancho nunca disparou e variaveis da pagina 2 mudavam de valor.
+   Um gancho correto teria de viver na pagina 3 (C000h-D7FFh, ~6 KB na maquina do usuario) e paginar o segmento da
+   musica. Arquivos guardados em src\_futuro_isr\ (com LEIAME).
+ - PROJETO ATUAL: POLLING do JIFFY (FC9Eh, +1 por interrupcao do VDP; mesma variavel que o OPL4_SAMPLER usa).
+   Laco principal: halt -> timer_poll() -> play_tick() n vezes -> teclado (_DIRIO). Tudo na TPA normal.
+ - Taxa do VDP: RG9SAV (FFE8h) bit 1 = 1 -> 50 Hz, senao 60 Hz [regra do OPL4_SAMPLER]. Divisor fracionario:
+   acum += taxa_alvo; enquanto acum >= taxa_VDP -> 1 tick (50 Hz em maquina de 60 Hz = 5 ticks a cada 6 quadros;
+   18,2 Hz idem). Atraso acumulado limitado a 10 quadros (parada longa nao gera rajada).
+ - [MEDIDO openMSX, CIEL, HILLZONE] 500 ticks em 10,000 s emulados = 50,00 Hz (49..51 por segundo); JIFFY = 59,90 Hz.
+   Intervalo entre ticks sem tela: mediana 17,0 ms, p95 33,5 ms, max 50,7 ms (= quantizacao em quadros de 16,7 ms:
+   4 quadros de 16,7 + 1 de 33 ms). Desvio da grade de 50 Hz: p95 29 ms (inclui o deslizamento de fase de 59,9 vs 60 Hz).
+ - [MEDIDO] imprimir o status com o _CONOUT do BDOS (~25 caracteres por linha da musica) segura o laco ate ~140 ms:
+   intervalos p95 = 112 ms, ticks em rajada de 0,8 ms. INACEITAVEL para musica. A tela do player (etapa 5) deve escrever
+   DIRETO na VRAM (como o OPL4_SAMPLER) e em pequenas fatias por quadro. playtest.c deixa o status DESLIGADO (-DSTATUS_LINE liga).
+ - Saida segura: ESC ou Ctrl-C (_DIRIO devolve 03h; _DIRIO nao aborta) -> opl_reset; e _DEFAB (63h) -> aborth.s -> opl_reset
+   para aborto do DOS (funcoes que checam Ctrl-C: _CONOUT/_CONST/_INNOE/_STROUT...).   [FONTE DOS2-FCS 3.79; MEDIDO: os dois
+   caminhos deixam o chip mudo (pico 1-4 de 32767) e devolvem o prompt]
+
+5b. Motor (etapa 4): regras e o que e SUPOSICAO
+------------------------------------------------
+ - rad_play.c = maquina de estados por tick/linha: tick 0 inicia as notas da linha, ticks 1..speed-1 aplicam efeitos continuos.
+ - [FONTE AdPlug rad2.cpp, lido na integra - CORRIGIDO na etapa 4b] 1 = slide para CIMA, 2 = para BAIXO (o resumo da doc v2 dizia o
+   contrario: o codigo vence), 3 = slide ate a nota (param 00 continua), 5 = 3 + volume, A = volume (1-49 abaixa, 51-99 sobe, por tick),
+   C = volume 0..64, D = quebra para a linha N da proxima pattern, F = velocidade, tick de 50 Hz. Efeitos continuos rodam em TODOS os
+   ticks, inclusive o primeiro da linha. Slide = parametro somado ao F-Number a cada tick; virada de oitava = +/-0x158.
+ - [FONTE telas do RAD Player/Windows] KABOOM, HILLZONE e SUBWAVE inst 01: decodificacao do instrumento confirmada campo a campo
+   (multiplicador 0 = 1/2; volume = 63-TL; sustain = 15-SL).
+ - [MEDIDO nos 7 .RAD] parametros sao decimais 0..99 (C = 30/40/50/60, F = 5/6, D = 0; C chega a 70 -> limitado a 64).
+ - [FONTE AdPlug] passo do slide = param x 1 unidade de F-Number por tick; volume slide = param unidades por tick; instrumento novo
+   -> volume 64; efeitos so valem na linha que os traz; slide 1/2 invertivel com -DRAD_FX1_IS_UP=0.
+ - [FONTE AdPlug, confirmou a memoria] tabela de 12 F-Numbers do RAD: 363 385 408 432 458 485 514 544 577 611 647 686.
+ - Ainda so de ouvido: nota 12 = C da oitava seguinte (o AdPlug usa a tabela como esta, ver rad_play.c), efeito 5 e salto de order (ausentes nos 7 arquivos).
+ - O efeito 5 NAO aparece em nenhum dos 7 arquivos (sem teste real); o marcador de salto da order list tambem nao.
+ - [MEDIDO - teste de modelo] FERRAMENTAS\radmodel.py = modelo de referencia INDEPENDENTE (Python) das mesmas regras. As escritas no FM
+   (C4h/C5h) capturadas no openMSX foram IGUAIS ao modelo nos 7 arquivos: HILLZONE 6398, 8LAME 22939, ADITUP_1 3587, KABOOM 1776,
+   PEVIL 11475, SUBWAVE 42379 (inclui efeito D e 3), TEMP2K 15136 escritas. Cobertura: efeitos 1, 2, 3, A, C, D, F exercitados.
+   Isto prova que o C faz o que as regras dizem; NAO prova que as regras sao as do RAD (isso e de ouvido).
+ - [MEDIDO] audio gravado: HILLZONE rms ~1100, pico 7525, sem saturacao.
+
+5c. Interface (etapa 5): tela direto na VRAM
+---------------------------------------------
+ - ui.c/uivram.s: texto escrito na tabela de nomes por OUTI+JR NZ (28 T = ~8 us entre acessos), com DI em volta do endereco do VDP
+   (a interrupcao da BIOS le o status e desfaz o endereco pela metade) e R#14 = 0.   [FONTE OPL4_SAMPLER hwcom.s; MSX Top Secret 3 5.5.4]
+ - Variaveis da BIOS: SCRMOD FCAFh (0 ou 1), LINLEN F3B0h, TXTNAM F3B3h (SCREEN 0), T32NAM F3BDh (SCREEN 1).  [FONTE BIOS Book/Datapack]
+ - [MEDIDO] o DOS da CIEL sobe em SCREEN 1 (32 colunas); LINLEN = 29 NAO e o passo da tabela (32 fixo). SCREEN 0: passo 40 (TEXT 1) ou 80 (TEXT 2).
+ - Custo: 1 linha por passada ~ 2 ms; a varredura so percorre as 11 linhas que mudam; a tela pula a passada quando o motor fez >= 40
+   escritas no FM. [MEDIDO] intervalos entre ticks iguais ao motor sem tela.
+ - MSXgl (aoineko-fr), estudado a pedido: nenhuma mudanca necessaria; confirma OPL4 sem espera no Z80, otir/outi em modo texto e que o alvo
+   DOS nao instala ISR por padrao. Nao tem player de RAD.
+
+6. Pendencias / medicoes antes de afirmar
+------------------------------------------
+ a) (feito) OPLTEST no openMSX: detectou o OPL4, gravou o WAV: 8 notas, pico RMS 2730. NAO medido: o SOM pelo ouvido (so o usuario ouve) e o Expert 3 real.
+ b) (feito) pitch medido: clock FM = 49716 Hz (ver secao 3).
+ c) (feito) .RAD v1.1 reais validaram a estrutura da secao 4.
+ d) PENDENTE DE OUVIDO (so o usuario ouve): direcao dos slides 1/2, tamanho do passo, volume slide, nota 12 (C da oitava seguinte),
+    afinacao com a tabela do RAD; comparar com o RAD player original se possivel.
+ e) Etapa 5: CLI com texto direto na VRAM (o _CONOUT estraga o tempo); leitura de argumento ja funciona (PLAYTEST).

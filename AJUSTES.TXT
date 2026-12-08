@@ -1,0 +1,121 @@
+AJUSTES - RAD_PLAYER          versao curta desde 2026-12-04
+Historico completo: AJUSTES_ARQUIVO.TXT -> so consultar (buscar por numero), nao ler inteiro.
+Regra: nada executa sem 'processar'. Novos itens entram NO FIM deste arquivo.
+
+--- CABECALHO ORIGINAL ---
+RAD_PLAYER - ajustes (numerados, conforme o acordo da pasta-mae)
+==============================================================
+
+#1  Etapa 1+2 pedida em prompt.txt: arquitetura, formato RAD v1.1, Makefile e driver OPL.
+    Feito: ARQUITETURA.TXT, Makefile, build.ps1, src\crt0.s, src\opl.h/.c, src\opltest.c.
+
+--- ULTIMOS 12 REGISTROS (texto original) ---
+
+BLOCO RADGFX #61 a #67 PROCESSADO
+ #61 LOADER: rodape ganhou "M Mode". #62 PLAYER: botoes do rodape 1 px acima (y 198..209). #63 numeros "1"/"2" centralizados pelos pixels reais do glifo na caixa 13x9.
+ #64 F3 "PREVIOUS" / F4 "NEXT": SEQ segue a lista; SHUF: F4 sorteia, F3 volta a musica tocada antes (1 nivel; prevp em main.c); sem modo as teclas nao fazem nada e os botoes ficam cinza
+     (ui_flags os acende). loader_pick(cur, how) ganhou how=2 (anterior). Escolha manual de canal removida (painel segue so o canal que tocou).
+ #65 linha de status: fundo branco, nome preto, rotulos azul escuro (indice 8), valores vermelho (indice 14). #66 "F1 for help" no visor da logo (x 389, y 37). #67 campo "MODE: NONE/SEQ/SHUF" branco sobre azul escuro (x 392..458).
+ Build: RADGFX.COM 19006 B, RADGFX.HI 3711 B (<4096), dados ate 787Ch (<8000h); RADGFX.UI 36526 B.
+ MEDIDO/VISTO (openMSX, copia do HD): radgfx_f34.tcl: F4 sem modo = continua HILLZONE; SEQ: F4 -> KABOOM, F3 -> HILLZONE; SHUF: F4 sorteou KABOOM, F3 voltou a HILLZONE (capturas out\f34_*.png).
+ Regressao FM (HILLZONE): ver linha abaixo. NAO feito: vazamento 16x/jitter nesta versao, MSX real, LOADER visto so no preview. Contraste do vermelho (5,0,0) sobre branco: legivel na captura.
+
+RELEASE R03_0.3 CRIADA (pedido do usuario): RELEASES\R03_0.3 = RADGFX.COM/.HI/.UI (os mesmos gravados no HD), LEIAME.TXT (com SHA-256), LICENSE_MSXGL.md, MODULOS\ (3 capturas), FONTES_0.3.zip.
+ Capturas feitas com FERRAMENTAS\radgfx_rel.tcl. Anotado no LEIAME: ponto isolado visto na ajuda F1 (nao investigado); jitter/vazamento medidos antes de #61-#67. R01 e R02 intactas.
+
+--- novos itens abaixo ---
+
+
+#68 (PENDENTE, aguarda "processar") PLAYER: ESC sai do programa na hora, sem pedir confirmacao.
+    Causa: src\core\main.c, laco principal, "if (mode == MODE_PLAYER) { if (k == 27) break; ...". Comportamento atual, nao um defeito.
+    Proposta (a decidir): ESC no PLAYER pergunta "Quit? (S/N)"; S sai, N ou qualquer outra tecla volta. Ctrl-C continua saindo direto.
+    Pendente de decisao do usuario: confirmar essa proposta ou manter ESC direto.
+    DECISAO DO USUARIO: "Confirmacao". ESC no PLAYER pergunta "Quit? (S/N)"; S sai, qualquer outra tecla volta. Ctrl-C continua saindo direto. Aguarda "processar".
+#68 PROCESSADO: ESC no PLAYER mostra "Quit? (S/N)" (x 287, y 28); S sai ("Stopped." e prompt do DOS); qualquer outra tecla cancela e apaga a pergunta (gfx_fill 287,28,66,8).
+    Build RADGFX: COM 19118 B, HI 3711 B (<4096), dados ate 78EDh (<8000h). Teste openMSX (radgfx_esc.tcl, copia do HD): esc_1_pergunta.png, esc_2_N_volta.png, esc_3_S_sai.png.
+    Obs.: Get-CimInstance nao carrega nesta sessao do PowerShell, entao o teste de "openMSX ja em uso" do rodar_teste.ps1 nao rodou (usou a copia do HD de teste, nunca o HD do usuario).
+    Obs. (visto, nao corrigido): ao trocar de canal, os valores do OP 2 demoram alguns quadros (round-robin) e aparecem vazios por um instante (esc_1_pergunta.png).
+    Nao medido: ESC segurado / Ctrl-C com a pergunta aberta (Ctrl-C sai direto, como antes).
+
+#69 (PENDENTE, aguarda "processar") Ctrl-C NAO deve sair direto: deve mostrar a mesma pergunta "Quit? (S/N)" do ESC (#68).
+    Causa atual: src\core\main.c, "if (k == 3) break;" antes do bloco de telas: sai sem perguntar, nas duas telas.
+    SUPOSICOES (marcadas, corrigir se erradas):
+     a) Ctrl-C na LOADER tambem pergunta (mesmo texto); hoje Q ja sai na LOADER, entao Q continua saindo direto.
+     b) S confirma a saida, qualquer outra tecla cancela (igual ao #68).
+     c) Ctrl-C do DOS (abort durante uma leitura de arquivo, _DEFAB / aborth.s) continua saindo direto: nao da para perguntar ali; so o Ctrl-C lido pelo laco principal pergunta.
+#69 VERIFICADO (medicao, nao mudou codigo): Ctrl-C na PLAYER (radgfx_ctrlc.tcl, copia do HD): o DOS aborta antes do laco principal ("*** Ctrl-C" na tela, sem "Stopped."; cc_1_player.png).
+    O aborth.s so pode terminar o programa (RET = fim), entao NAO da para mostrar "Quit? (S/N)" no aborto do DOS: a pergunta nao tem como cancelar.
+    A captura cc_2_loader.png NAO e valida: o segundo lancamento nao aconteceu depois do aborto. LOADER com Ctrl-C ainda nao medido.
+    Contradicao a investigar: ARQUITETURA.TXT diz que Ctrl-C chega como 03h no _DIRIO; a medicao mostra o aborto do DOS. Decisao pendente do usuario (ver chat).
+#69 DESCOBERTA (so leitura, nada alterado): o Ctrl-C do DOS e testado SO nas funcoes de caractere com "status check" (msxgl\src\dos.h:259, DOS_ERR_CTRLC).
+    MSX Top Secret 3 (DIRIO, 06h): "checks all four control sequences" (Ctrl-C, Ctrl-P, Ctrl-N, Ctrl-S). Isso bate com a medicao (cc_1_player.png): nosso laco usa dos_key = _DIRIO e o DOS aborta.
+    dosio.s:27 diz "_DIRIO does NOT check" - ERRADO segundo TS3 e a medicao. Corrigir o comentario junto.
+    HIPOTESE para o #69: trocar a leitura de teclas por BIOS (CHSNS 009Ch + CHGET 009Fh, sem passar pelo DOS). Ctrl-C vira codigo 03h no buffer, sem aborto; o programa decide (pergunta S/N).
+    Disco (FCB/abre/le) nao checa Ctrl-C: so as funcoes de caractere. Tem que medir depois de implementar (radgfx_ctrlc.tcl).
+    Fontes: MSX-DOS 2 System Spec (BREAKVECT so em aborto); TS3 cap. DIRIO; TS1 8.3 (9EH Ctrl-C); msxgl dos.h:259.
+#69 PROCESSADO (versao final, leitura de teclas pelo _DIRIO como antes):
+    Ctrl-C (PLAYER e LOADER) e ESC (PLAYER) mostram "Quit? (S/N)": PLAYER no visor da logo (c2_1), LOADER no painel inferior direito (c2_4).
+    Outra tecla cancela e apaga a pergunta (c2_2, c2_5); S sai com "Stopped." e volta o prompt do DOS (c2_3, c2_6). Teste: FERRAMENTAS\radgfx_ctrlc2.tcl.
+    Build: RADGFX.COM 19162 B, RADGFX.HI 3711 B (<4096), dados ate 7919h (<8000h). Build em build\ (NAO gravado no HD nem release).
+    TENTATIVA DESCARTADA: ler teclas pela BIOS (CHSNS 9Ch + CHGET 9Fh, com push ix/iy): a tela ficou PRETA desde o inicio (diag_0_antes.png). Causa NAO identificada; codigo removido.
+    CONTRADICAO: o teste anterior (cc_1_player.png, "*** Ctrl-C" e aborto do DOS) NAO se repetiu com esta build: o Ctrl-C chegou ao programa como 03h. Causa da diferenca nao identificada.
+    Os comentarios de ARQUITETURA.TXT e dosio.s:27 (_DIRIO "nao checa Ctrl-C") continuam sem confirmacao: a medicao atual sugere que o Ctrl-C nao aborta aqui, mas nao esta fechado.
+
+RELEASE R04_0.4 CRIADA (pedido do usuario, para teste no Expert 3): RADGFX 0.4 gravado no HD (\RADPLAY) e em RELEASES\R04_0.4. Regressao FM identica ao modelo (8657 escritas). R03 intacta.
+
+#70 (PENDENTE, aguarda "processar") Pergunta de saida em INGLES com Y/N: "Quit? (Y/N)" (hoje "Quit? (S/N)", em portugues).
+    Y ou y sai; qualquer outra tecla cancela (igual ao #68/#69).
+    Trocar: src\core\main.c (texto e teclas "S"/"s" -> "Y"/"y"; comentarios), src\core\main.c ask_quit() e a mensagem da LOADER ("Quit? (S/N)" -> "Quit? (Y/N)").
+    Depois: build, teste radgfx_ctrlc2.tcl, e atualizar o LEIAME da R04_0.4 (que cita S/N) se a release for refeita.
+#70 PROCESSADO: pergunta em ingles "Quit? (Y/N)"; Y ou y sai, qualquer outra tecla cancela. Build RADGFX: COM 19162 B, HI 3711 B, dados 7919h.
+    Teste radgfx_ctrlc2.tcl: PLAYER e LOADER mostram "Quit? (Y/N)" (c2_1, c2_4); Y sai com "Stopped." (c2_6).
+    HD (\RADPLAY) gravado com a versao final. RELEASES\R04_0.4 atualizada: binarios, LEIAME (S/N -> Y/N, SHA-256 novo), MODULOS\04 (pergunta), FONTES_0.4.zip.
+
+#71 PROCESSADO (CORRIGIDO): F5 MUTE nao silenciava o som. Causa medida: key-off nao basta, porque em muitos instrumentos o Release (RR) e 0 e o envelope segura o nivel; o aviso MUTED aparecia mas o som continuava.
+    CORRECAO: src\chips\opl\opl.c. apply_volume() escreve TL 63 nos dois operadores enquanto opl_muted; opl_mute() chama apply_volume() em cada canal; ao desligar, o volume volta. Build RADGFX: COM 19220 B (era 19162), HI 3711, UI 36502 (inalterado).
+    MEDIDO (gravacao de som do openMSX, out\audio_*.avi.wav, RMS por meio segundo, radgfx_f5_audio.tcl):
+      sem mute (antes da correcao): ~3300 a 3800; com mute ANTES da correcao: ~3400 (nao silenciava);
+      com mute DEPOIS da correcao: ~18 (quase silencio); mute desligado de novo: ~2400 a 3100 (volta).
+    NAO FEITO: regressao FM (contagem de escritas) desta versao; gravacao no HD (\RADPLAY) e release nova (pergunta ao usuario: nova R05 ou atualizar R04).
+    Registro do relato original (sem correcao): F5 MUTE deixou de funcionar no PLAYER (relato do usuario, versao R04_0.4 / build atual).
+    MEDIDO (openMSX, copia do HD, build atual, radgfx_f5.tcl e radgfx_f5b.tcl): F5 liga "MUTED" (out\f5_2_F5_liga.png), F5 de novo apaga (f5_3); o mute continua apos F4 com SEQ (f5b_2); TAB, ESC e F5 de novo funcionam (f5b_4, f5b_5).
+    NAO MEDIDO: se o som fica realmente mudo (o openMSX nao foi ouvido aqui); se o F5 falha na LOADER (ali o F5 nao faz nada, por desenho do codigo: so o bloco do PLAYER trata F5).
+    Leitura: main.c f5_down() e ed & 8; opl.c opl_mute() e filtro de B0h-B8h; nenhum outro caminho de key-on escreve fora de opl_write().
+    PERGUNTAS AO USUARIO: 1) Passos exatos em que o F5 falha (tela PLAYER ou LOADER? depois de qual tecla?). 2) Em qual versao funcionava (R03_0.3 ou R04_0.4)? 3) O aviso MUTED aparece quando o F5 falha, ou nao aparece?
+    Hipotese (nao testada): aviso MUTED aparece mas o som nao cala no Expert 3 real; so medivel com gravacao de audio ou no hardware.
+    Registro original:
+    Leitura do codigo (nada alterado): main.c f5_down() (linha 124) e ed & 8 (linha 273) parecem corretos; opl_mute()/opl_write() filtram o bit 20h das B0h-B8h.
+    Causa NAO identificada por leitura. Medir antes de corrigir: teste no openMSX (copia do HD) com F5 (linha 7, mascara 02h), verificando muted, opl_muted e o MUTED na tela.
+    Pergunta ao usuario: em qual versao F5 funcionava pela ultima vez (R03_0.3 ou R04_0.4)?
+
+#72 (PENDENTE, aguarda "processar") PAUSE (F2) nao silencia o som. Medido pela gravacao de som (radgfx_f2_audio.tcl, out\audio_f2_*.avi.wav, RMS por meio segundo):
+    tocando ~2900 a 3800; pausado ~2400 a 3500 (continua soando); volta ~2500 a 3100.
+    Causa provavel (leitura, a confirmar): main.c silence() faz so opl_key_off() nos 9 canais; igual ao #71, RR 0 segura o nivel. Correcao proposta: silence() usar o mesmo TL 63 do mute (apply_volume em opl.c), e o retorno da pausa restaurar o volume.
+
+#72 ATUALIZADO (pedido do usuario): PAUSE e MUTE devem deixar o SOM em silencio.
+    PAUSE: a reproducao para (o motor nao avanca), mas o som continua (medido). Falta silencio.
+    MUTE: a reproducao continua (o motor segue), e o som ja esta mudo (corrigido no #71).
+    Regra a aplicar: pausa = TL 63 + key-off (como o mute); ao retomar, restaurar o volume e reiniciar a base de tempo.
+    Pendente: "processar".
+
+#73 (PENDENTE, aguarda "processar") Ao sair do RADGFX (ESC/Y, Ctrl-C ou fim), voltar para a pasta de origem do programa.
+    Hoje o LOADER troca de pasta (chdir) e o DOS fica na ultima pasta visitada.
+    Proposta: guardar o diretorio atual (drive e pasta) na partida e restaurar na saida, inclusive no aborto (abort_entry).
+    Ponto a confirmar: "pasta de origem" = pasta de onde o usuario digitou RADGFX (padrao proposto) ou pasta onde esta RADGFX.COM.
+    #72 continua PENDENTE: nao foi implementado (a sessao foi interrompida antes de qualquer edicao).
+
+#72 PROCESSADO: PAUSE (F2) e MUTE deixam o som em silencio.
+    Implementacao: opl.c opl_hold(on) (TL 63 + key-off, mesmo corte do mute, flag opl_held); main.c silence() = opl_hold(1); a retomada chama opl_hold(0) antes do timer_start (F2 e TAB/ESC da LOADER).
+    CORRECAO DO REGISTRO: o teste anterior de "pausa" (radgfx_f2_audio.tcl) apertava F1 (linha 6, mascara 20h = ajuda), nao F2. F2 = linha 6, mascara 40h.
+    MEDIDO (som gravado, RMS por meio segundo): tocando ~3100 a 3800; PAUSADO 15 (silencio); volta ~2500 a 3500.
+#73 PROCESSADO: ao sair, volta a pasta de partida (main.c home_save() no inicio de run(); home_restore() antes de "Stopped."; aborth.s chama _home_restore no aborto).
+    MEDIDO (radgfx_pasta3.tcl): partida em A:\MTEST\SUB; RET em ".." sobe para A:\MTEST; Ctrl-C + y; "Stopped." e prompt A:\MTEST\SUB.
+    NAO TESTADO: a saida por aborto do DOS (DEFAB), so a saida pela pergunta Quit? (Y/N).
+Observacao (pre-existente, nao mexida): RADGFX.HI e RADGFX.UI precisam estar na pasta ATUAL. Se faltam, o DOS aborta com texto ilegivel ("***") em vez da mensagem do programa. Medido com a R04_0.4 (radgfx_pasta4.tcl).
+Build RADGFX: COM 19376 B, HI 3711 B, UI 36502 B. Nao gravado no HD (\RADPLAY) nem release criada: pendente de pergunta.
+
+R04_0.4 ATUALIZADA (pedido do usuario, "Atualizar R04_0.4"): RADGFX.COM 19376 B, RADGFX.HI 3711 B, RADGFX.UI 36502 B (com #71, #72, #73); LEIAME com SHA-256 novo e novidades; FONTES_0.4.zip refeito (263840 B; make_ui_player.py em FERRAMENTAS).
+HD (C:\FTP\hd4gmsx.dsk, \RADPLAY): os tres RADGFX.* regravados com a mesma versao (log out\gravar_hd_log.txt). Nenhum outro arquivo foi tocado.
+Pendente: MODULOS\*.png desta release nao foram refeitas (mostram a versao anterior da tela de ajuda e do LOADER; a pergunta de saida continua valida).
+
+R04_0.4 MODULOS refeitos com o build atual (radgfx_modulos.tcl): 01_PLAYER, 02_PLAYER_ajuda_F1, 03_LOADER, 04_PLAYER_pergunta_sair (out\mod_*.png). Pendencia anterior fechada.

@@ -1,0 +1,14 @@
+Atue como um engenheiro de sistemas especialista em computadores MSX2 e programação de áudio retro (AdLib / Moonsound) e MSX-DOS2. Quero construir do zero um reprodutor de arquivos .RAD (Reality Adlib Tracker) funcional para MSX-DOS (8-bit) em linguagem C (SDCC/MSXGl) com rotinas críticas de I/O e interrupção bem estruturadas.
+
+
+Divida o projeto em etapas claras e forneça o código completo e compilável para cada módulo:
+1. Arquitetura com modelo de memória RAM Mapper, usando SDCC e MSXGl
+
+2. Driver OPL2 (opl.h / opl.c) podem ser usados como referencia : Detecção básica do chip OPL4 compatível com OPL2/OPL3 , funções de escrita segura com delays de hardware, reset completo dos registradores e mapeamento dos 9 canais (offsets de modulador/portador, tabela de frequências F-Number para as 12 notas da oitava e controle de volume/atenuação).
+
+3. Parser do Formato .RAD (rad_format.h / rad_load.c) podem ser usados como referencia: Leitura e validação do arquivo .RAD (v1.1), extração dos instrumentos (registradores 0x20, 0x40, 0x60, 0x80, 0xE0 de ambos operadores e 0xC0 feedback/conexão), tabela de ordem (order list) e descompactação das patterns (linhas, canais, notas, instrumentos e comandos de efeito).
+
+4. Motor de Reprodução e Timer (timer.h / timer.c e rad_play.c) podem ser usados como referência: Reprogramação do PIT (Canal 0) para o BPM/velocidade do módulo com encadeamento seguro da INT 08h original, máquina de estados por tick e row, execução de notas e suporte aos principais efeitos do RAD (como Portamento, Volume Slide, Set Speed e Pattern Break/Jump).
+
+5. Interface CLI (main.c): Carregamento do arquivo via argumento de linha de comando (RADPLAY.COM MUSICA.RAD), exibição simples no terminal (nome do arquivo, ordem/pattern atual e barras de atividade por canal em modo texto) e saída limpa ao pressionar ESC.
+Comece apresentando a arquitetura geral, a estrutura do formato binário .RAD v1.1 que será usada e implementando os módulos 1 (Makefile) e 2 (Driver OPL2/OPL3/OPL4).

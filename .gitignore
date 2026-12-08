@@ -1,0 +1,40 @@
+# RAD_PLAYER - o que NAO vai para o GitHub
+
+# modulos de musica (.RAD, .MOD) e samples (.wav) - de terceiros
+RAD Files/
+*.RAD
+*.rad
+*.wav
+*.WAV
+*.mod
+*.MOD
+
+# imagens baixadas da internet e capturas
+*.jpg
+*.jpeg
+*.JPG
+Screenshot*.png
+
+# testes, saidas e build (locais)
+test/
+out/
+build/
+*.done
+*.rel
+*.asm
+*.lst
+*.sym
+*.map
+*.ihx
+*.noi
+*.COM
+*.com
+
+# imagens de disco e configuracoes pessoais
+*.dsk
+*.DSK
+*.cfg
+*.CFG
+
+# biblioteca de terceiros (msxgl, com LICENSE proprio) - fica so na maquina local
+msxgl/

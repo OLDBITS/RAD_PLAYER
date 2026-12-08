@@ -1,0 +1,41 @@
+RADGFX 0.1 - player de modulos para MSX-DOS 2 + MoonSound (OPL4, parte FM), interface grafica em SCREEN 7
+=========================================================================================================
+Release R01 = versao 0.1 (22-Nov-2026). Formato tocado: Reality Adlib Tracker .RAD v1.1 (o v2.1 e reconhecido e recusado).
+Proximas versoes: incrementos so quando o usuario pedir (R02 = 0.2 ...); esta pasta nao e alterada depois.
+
+ARQUIVOS (os TRES juntos, na pasta de onde se executa)
+RADGFX.COM   16064 bytes  SHA-256 403421FA68E6028FE4B9474E928FD36D7CC287AFF8643A746FC40F57FAE3AAA6
+RADGFX.HI     3323 bytes  SHA-256 52735FE9F129DBFC827C13778AACD79B01FAE3B3F705C420F3816C2E36F750FD
+RADGFX.UI    28360 bytes  SHA-256 29A0ABC6B2C5397E1405C25CD7592831AD2BF6849F34C02B0B7DC81150298EE0
+   RADGFX.COM  o programa          RADGFX.HI  codigo que roda na pagina 3 (C000h), lido na partida
+   RADGFX.UI   as duas telas (PLAYER e LOADER)        LICENSE_MSXGL.md  licenca do MSXgl (ver abaixo)
+
+USO
+   RADGFX              abre o LOADER (navega pastas e unidades e escolhe a musica)
+   RADGFX ARQUIVO      toca direto no PLAYER (a extensao .RAD pode faltar); a musica repete ate sair
+   RADGFX ARQUIVO /T   musica no buffer da TPA (12 KB no maximo) em vez da RAM mapper
+   RADGFX /?           ajuda em texto
+   PLAYER:  F3 / F4 = canal do painel do instrumento (sem isso o painel segue a ultima nota) | TAB ou F10 (SHIFT+F5) = LOADER, a musica continua | ESC = sai
+   LOADER:  cima/baixo | esquerda/direita = pagina | RET = entra na pasta ou toca | BS = pasta acima | A-H = unidade | ESC ou TAB = volta ao PLAYER | Q = sai
+   Ctrl-C sai de qualquer tela. Ao sair o chip e silenciado e o modo de video original volta (a tela de texto e limpa).
+
+REQUISITOS
+   MSX2 ou superior com MSX-DOS 2 / Nextor e MoonSound (OPL4, FM em C4h-C7h). Musica na RAM mapper do DOS 2 (4 segmentos para 52 KB);
+   o RADGFX nao precisa de mais nada alem dos tres arquivos. SCREEN 7 por rotinas do V9938/V9958 (mesmo codigo do MSXSAMP4).
+
+O QUE NAO ESTA PRONTO NESTA VERSAO
+   F1 HELP, F2 PAUSE, F5 MUTE e F10 so no teclado (F10 abre o LOADER): os outros tres estao desenhados e nao fazem nada.  Linha "Note/Fx" do painel sem valor.
+   LOADER: ate 96 arquivos por pasta; "ORDERS", "INSTRUM" e "MEMORY" do concept nao foram feitos; versoes ruins so ficam cinza depois de selecionadas.
+   Painel do instrumento: coluna 1 = modulador, coluna 2 = portadora (SUPOSICAO nao conferida com o RAD tracker).
+
+VERIFICADO (openMSX, CIEL Expert Turbo + ram1mb + MoonSound + Nextor) E NAO VERIFICADO
+   Medido: escritas FM identicas a um modelo independente (Python) ate o ESC nos 7 arquivos de exemplo; 50 ticks/s sem perda, com a tela viva igual ao motor sozinho;
+   com o LOADER aberto os ticks nao se perdem, mas o ritmo oscila ate ~3 quadros; 16 execucoes seguidas (ESC e Ctrl-C) sem vazar segmentos da mapper; DOS vivo ao sair.
+   NAO testado: hardware real (Expert 3, V9958, MoonSound), a tecla de unidade A-H com uma 2a unidade, arquivos fora dos exemplos.
+
+CREDITOS E LICENCA
+   RADGFX usa o MSXgl (aoineko-fr, Guillaume 'Aoineko' Blanchard, CC BY-SA 4.0): crt0, DOS, mapper e OPL4. Por isso este programa tambem e distribuido sob CC BY-SA 4.0.
+   Rotinas de VDP, fonte 6x8 e formato de UI vem do projeto OPL4_SAMPLER (MSXSAMP4). Formato .RAD: Reality Adlib Tracker (REALiTY!!, Shayde) - o logo e a arte do programa
+   sao do RADGFX; o formato e dos autores originais.
+
+FONTES_0.1.zip = fontes desta versao (src, msxgl, build.ps1, make_ui_player.py, ARQUITETURA.TXT, AJUSTES.TXT). Para refazer: SDCC 4.6.4 em C:\SDCC, .\build.ps1 -Target RADGFX (~4 min) e python FERRAMENTAS\make_ui_player.py.

@@ -1,0 +1,753 @@
+RAD_PLAYER - ajustes (numerados, conforme o acordo da pasta-mae)
+==============================================================
+
+#1  Etapa 1+2 pedida em prompt.txt: arquitetura, formato RAD v1.1, Makefile e driver OPL.
+    Feito: ARQUITETURA.TXT, Makefile, build.ps1, src\crt0.s, src\opl.h/.c, src\opltest.c.
+    Adaptacoes ao MSX (o prompt/skill falam de PC): sem PIT/INT 08h/porta 388h;
+    FM do MoonSound em C4h-C7h; timer via H.TIMI (VDP) -> etapa 4.
+
+#2  Formato RAD v1.1 validado em 7 arquivos reais (RAD Files\): estrutura toda confere; ordem dos
+    11 bytes do instrumento = CARRIER primeiro (opl_inst_t corrigido). Efeitos: so contagem, falta ouvir.
+
+#3  OPLTEST.COM testado no openMSX (CIEL_Expert-Turbo + ram1mb + moonsound + SunriseIDE_Nextor, COPIA do
+    HD do usuario em test\, nunca o original). MEDIDO: detecta "OPL4 (MoonSound)"; toca a escala C4-C5;
+    WAV gravado e analisado: clock FM = 49716 Hz (eu tinha afirmado 44100 Hz: errado, corrigido em opl.c).
+    ACHADO: a IRQ do OPL4 vai ao /INT do MSX -> teste de timer exige DI + reg 04h=80h antes do EI
+    (sem isso o programa congela). NAO medido: som pelo ouvido; Expert 3 real.
+    Ferramentas: FERRAMENTAS\rodar_teste.ps1 (+ opltest.tcl, rodar_prog.tcl, trace_opl.tcl, diag_*.tcl).
+#4  Etapa 3 PROCESSADA: src\rad_format.h, rad_load.c (rad_parse sem DOS + rad_load), dos.h/dos.c/dosio.s
+    (rotinas _OPEN/_READ/_CLOSE copiadas do hwcom.s do OPL4_SAMPLER, medidas la), radinfo.c (teste),
+    build.ps1/Makefile com alvos OPLTEST e RADINFO. Cursor de pattern sem descompactar (rad_cur_t):
+    o arquivo fica no buffer (32 KB, BSS) e as cells sao lidas na hora.
+    MEDIDO (openMSX, RADINFO.COM em cada um dos 7 .RAD): tamanho, velocidade, instrumentos, order, patterns,
+    fim do cabecalho, linhas, celulas, notas, key-offs e efeitos IGUAIS ao parser Python independente (7/7).
+    MEDIDO (erros): inexistente=1, assinatura=4, versao=5, truncado no cabecalho=6, patterns fora do arquivo=9,
+    arquivo vazio=2 (erro de leitura). Referencia a pattern vazia (offset 0) e VALIDA (HILLZONE usa uma).
+    NAO verificado: marcador de salto (bit 7) da order list (nenhum dos 7 arquivos tem); nota 12 = Do da oitava
+    seguinte (de memoria); semantica dos efeitos (etapa 4); arquivo > 32 KB (RAD_E_SIZE; mapper fica para depois).
+    Obs.: TEMP2K e outros tem titulo > 40 colunas; a tela do MSX quebra a linha (so aparencia).
+#5  Etapa 4 PROCESSADA: src\timer.h/.c (polling do JIFFY + divisor fracionario), rad_play.h/.c (motor), aborth.s (_DEFAB),
+    dosio.s (+_DEFAB, _DIRIO), playtest.c (programa de teste), build.ps1/Makefile com alvo PLAYTEST.
+    MUDANCA DE PROJETO (marcada): o gancho H.TIMI foi escrito, MEDIDO e REJEITADO (a paginacao da RAM nao e refeita na
+    interrupcao: so a pagina 3 e confiavel; spec do DOS 2 2.5 linhas 540-550). Arquivos em src\_futuro_isr\ (LEIAME).
+    O prompt original pedia interrupcao encadeada: aqui o equivalente seguro e o polling do JIFFY no laco principal.
+    MEDIDO (openMSX, CIEL, copia do HD): 50,00 Hz de tick; escritas FM == modelo Python independente nos 7 .RAD
+    (ate 42 379 escritas por arquivo; efeitos 1,2,3,A,C,D,F); audio sem saturacao; saida limpa por ESC, Ctrl-C (03h)
+    e abort do DOS (_DEFAB): chip mudo e prompt de volta. A tela via BDOS _CONOUT causa rajadas (intervalos ate 142 ms):
+    a UI da etapa 5 tem de escrever direto na VRAM.
+    NAO verificado (so de ouvido): semantica dos efeitos (direcao e passo dos slides, volume slide, volume do instrumento novo),
+    tabela de afinacao do RAD (de memoria), nota 12, efeito 5 e marcador de salto (ausentes nos 7 arquivos), Expert 3 real.
+    PENDENTE: voce ouvir (PLAYTEST.COM arquivo.rad no openMSX) e dizer o que soa errado; depois 'processar' a etapa 5 (main.c).
+
+#6  OUVIDO (usuario: KABOOM = "som estranho", categoria "timbres errados") + 3 capturas do RAD Player do Windows.
+    VERDADE-BASE (telas): instrumento 01 de KABOOM, HILLZONE e SUBWAVE conferidos campo a campo contra o arquivo:
+    multiplicador (0 = 1/2), volume mostrado = 63-TL, ataque/decay, sustain mostrado = 15-SL, release, onda, feedback, algoritmo.
+    TUDO IGUAL nos 3 -> a decodificacao do instrumento (carrier primeiro, "Operador 1" da tela = byte [0]) esta CERTA.
+    ACHADOS no codigo do AdPlug (rad2.cpp, lido; unico player de RAD v1 e v2) que divergiam do meu motor, e foram CORRIGIDOS:
+      (a) slide: efeito 1 = SOBE, 2 = DESCE (eu tinha o contrario, a partir do resumo da doc v2) -> RAD_FX1_IS_UP=1 por padrao;
+          o 2 com param 99 (1709 usos) e o "bumbo" que despenca;
+      (b) efeitos continuos (slides, volume slide) rodam TAMBEM no 1o tick da linha (A49 corta a nota na hora);
+      (c) virada de oitava no slide = +/-0x158 (344), nao dobrar/dividir.
+    Confirmados pelo AdPlug: tabela de 12 F-Numbers, volume-slide (<50 desce, >=50 sobe por tick), volume C 0..64, TL da portadora
+    = 63-(63-TL)*vol/64, key-off antes do key-on, tick 50 Hz (18,2 Hz com bit 6), D = linha da proxima pattern.
+    O AdPlug liga o modo OPL3 (reg 105h=1) mesmo no v1 e grava C0 = 30h|(byte[8]&0Fh); no modo OPL2 do OPL4 e equivalente.
+    MEDIDO apos as correcoes: escritas FM do MSX == modelo Python atualizado nos 7 .RAD (2228 a 7693 escritas, 14 s cada).
+    NAO verificado: o som novo (so de ouvido); Expert 3 real. PENDENTE: usuario ouvir KABOOM de novo.
+
+#7  OUVIDO apos o #6 (usuario, KABOOM no openMSX): "melhorou" -> "esta quase identico" ao RAD Player do Windows.
+    Diferenca restante: NAO identificada (o usuario nao disse qual). Candidatos sem verificacao: nota 12 (C da oitava seguinte),
+    volume-slide cortando no 1o tick, balanco de tick em tela de 60 Hz (50 Hz = 5 ticks a cada 6 quadros), outros 6 arquivos
+    ainda nao ouvidos. Etapa 4 considerada ACEITA pelo ouvido; refinos so se o usuario apontar algo.
+    PENDENTE: 'processar' a etapa 5 (main.c: CLI com texto direto na VRAM).
+
+#8  Etapa 5 PROCESSADA: src\main.c (RADPLAY.COM, 7944 B), ui.c/.h + uivram.s (tela direto na VRAM), play_chan_inst, LEIAME.TXT.
+    Estudado a pedido do usuario: MSXgl (aoineko-fr) - confirma de forma independente: OPL4_Detect = R#261 NEW|NEW2 + ID do wave, SEM
+    espera/BUSY no Z80; VRAM em modo texto: DI em volta do endereco, otir/outi; DOS: codigo em 0100h, ISR desligada por padrao no alvo
+    DOS (e sem H.TIMI); sem modulo RAD. O que tirei dele: nada precisou mudar, so confirmou.
+    ACHADOS MEDIDOS (openMSX, CIEL):
+      - O DOS da CIEL sobe em SCREEN 1 com 32 colunas (LINLEN = 29, largura logica do BASIC), nao em SCREEN 0 de 40: a UI so aceitava
+        SCREEN 0 e caiu na mensagem simples. Corrigido: SCREEN 0 (TXTNAM F3B3h, 40/80 col) e SCREEN 1 (T32NAM F3BDh, passo FIXO de 32).
+        O passo da tabela de nomes vem do modo de video, NAO do LINLEN (usar 29 embaralhou a tela).
+      - Tela ligada: 50,00 Hz de tick; intervalos entre ticks IGUAIS ao motor sem tela (p95 33,5 ms; max 67 ms) com 1 ou 2 linhas por
+        passada; 4 linhas pioram (p95 48 ms). Antes (conout do BDOS): p95 112 ms. Escolhido: 2 linhas por passada, varrendo so as 11 linhas
+        dinamicas, e a tela CEDE ao motor (pula a passada se houve >= 40 escritas no FM: UI_BUDGET_WRITES).
+      - Saida: ESC e Ctrl-C (_DIRIO devolve 03h) imprimem "Stopped.", voltam ao prompt e o chip fica mudo (pico 1-7 de 32767).
+      - Erros: sem argumento (uso), arquivo inexistente, assinatura, versao, truncado, pattern invalida, vazio ("Read error").
+      - Motor == modelo Python com o binario final: KABOOM 2228, HILLZONE 7693, TEMP2K 23466 escritas.
+    LICOES DE HARNESS (corrigidas): diskmanipulator import NAO sobrescreve (apagar o .COM antes: os testes rodaram um binario antigo);
+      Select-Object -First N num pipeline de build interrompe o build; WriteAllBytes usa o diretorio do PROCESSO.
+    NAO verificado: som do binario final no seu ouvido (so o motor, igual ao validado no #7); Expert 3 real; MoonSound real.
+    PENDENTE: voce abrir o RADPLAY e dizer se a tela e o som estao bons.
+
+#9  MSXgl (usuario: "Voce ignorou o MSXgl?" -> escolheu a opcao 2, migrar de verdade). RECONHECIDO: o prompt pedia SDCC+MSXgl e eu
+    fiz SDCC puro; a mapper (requisito da etapa 1) nao foi feita (limite de 24 KB).
+    BAIXADO (so texto, com SHA-1 de cada arquivo conferido contra o GitHub): MSXgl engine/src (244 arq., 2,56 MB) e engine/script (29 arq.)
+    em BASE_CONHECIMENTO\FONTES_EXTERNAS\MSXgl e MSXgl_script; origem e licenca em MSXgl_LEIAME_ORIGEM.TXT. Nada do repo foi executado;
+    tools/ (409 MB de binarios) NAO foi baixado. Licenca CC BY-SA 4.0 (compartilha-igual + atribuicao): ao copiar codigo dele para o projeto,
+    o conjunto herda a licenca.
+    LIDO NO CODIGO (nao em resumo):
+      - alvo TARGET_DOS2: crt0_dos, --code-loc 0100h, --data-loc 0, sdcc -mz80 --vc --no-std-crt0; sai por _TERM (62h) e depois _TERM0.
+        DOS_ISR = 0 por padrao (o MSXgl tambem nao usa ISR no DOS). DOS_PARSEARG entrega main(argc, argv).
+      - TARGET_DOS2_MAPPER NAO e um modelo de memoria pronto: e um lancador EXPERIMENTAL (carrega DATA??.SEG; o passo "select 2 first
+        segments" esta em branco no crt0). Nao serve de base para a mapper do RADPLAY.
+      - dos_mapper.c (219 B de codigo): EXTBIO D=4 E=1 (variaveis) / E=2 (tabela de saltos), ALL_SEG, FRE_SEG, PUT_P0/P1/P2, GET_P0..P3,
+        RD_SEG, WR_SEG - e o mecanismo que o CLAUDE.md ja descreve.
+      - dos.c (891 B): DOS_OpenHandle/ReadHandle/CloseHandle/Exit (nao ha wrapper de _DIRIO nem _DEFAB, so as constantes).
+      - opl4.c: OPL4_Detect() = porta conectada (!= FFh) + NEW|NEW2 + ID do wave reg 02h; NAO usa o timer do OPL (nao tem o risco de IRQ).
+      - NAO ha modulo RAD nem driver FM OPL2/RAD no MSXgl; o motor, o carregador e o driver FM continuam sendo meus.
+    MEDIDO (compilando no SDCC daqui, sem Node.js): dos_mapper, dos, opl4 e system COMPILAM; codigo: 219 / 891 / 894 / 248 bytes.
+    Fecho de includes dos 4 modulos: 32 arquivos (~489 KB) - viavel de trazer para o projeto.
+    PLANO PROPOSTO (nada feito no projeto ainda; aguarda 'processar'):
+      A) trazer o fecho de 32 arquivos + crt0_dos para msxgl\ (com licenca e atribuicao); build.ps1 com a linha de comando do MSXgl;
+         trocar meu crt0/dosio por crt0_dos + DOS_OpenHandle/ReadHandle/CloseHandle; OPL4_Detect no lugar do teste de timer;
+         main(argc, argv) via DOS_PARSEARG. Reconferir TUDO: modelo Python, 50 Hz, tela 32/40/80, ESC/Ctrl-C, erros.
+      B) mapper: dados da musica em segmentos (dos_mapper.c, pagina 2), arquivos > 24 KB; cursor de pattern ciente de segmentos.
+      Nao migrar vdp.c/print.c (65 KB / 46 KB de fonte): a minha tela direto na VRAM e pequena e ja esta medida.
+
+#10 Plano A PROCESSADO (usuario: "Sim, processar A"): RADPLAY agora no esquema do MSXgl.
+    FEITO: msxgl\ (35 arquivos + LICENSE.md, copias SEM alteracao, hash igual ao original; LEIAME_MSXGL.TXT com atribuicao CC BY-SA 4.0);
+    src\msxgl_config.h (78 opcoes nos padroes do MSXgl, 7 desligadas: DOS_USE_FCB/UTILITIES/ERROR_HANDLER/BIOSCALL, OPL4_USE_WAVE/RESUME/CHANNEL);
+    build.ps1 RADPLAY = linha de comando do MSXgl (crt0_dos + crt0_config.asm gerado aqui, --code-loc 0x0100, dos.c e audio/opl4.c compilados);
+    main(argc, argv) via DOS_PARSEARG; arquivo por DOS_OpenHandle/SeekHandle/ReadHandle/CloseHandle; deteccao por OPL4_Detect() (sem timer);
+    saida por _TERM (crt0_dos). Meu dos.h/dos.c renomeados rdos.* (conflito de nome com o dos.h do MSXgl). Alvos antigos (OPLTEST, RADINFO,
+    PLAYTEST) continuam no esquema antigo (crt0.s proprio). Makefile reescrito, NAO executado (sem make aqui).
+    MUDANCAS DE COMPORTAMENTO (todas deliberadas):
+      - carregador: pergunta o TAMANHO antes (DOS_SeekHandle ate o fim) e le exatamente esse numero de bytes: com DOS_USE_VALIDATOR o
+        DOS_ReadHandle devolve 0xFFFF em qualquer erro e perderia a contagem parcial no fim do arquivo. Arquivo grande e recusado ANTES de ler.
+      - arquivo vazio: "File is truncated" (era "Read error").
+      - deteccao: so OPL4 (MoonSound); outro chip FM nas portas C4h-C7h agora e "no FM chip found". Nao ha mais o teste de timer (IRQ no /INT).
+      - codigo de saida do programa = 0 mesmo apos erro (a mensagem ja foi mostrada).
+    MEDIDO (openMSX, CIEL, copia do HD) NO BUILD MSXgl - tudo igual ao build anterior:
+      - RADPLAY.COM 8586 B (era 7944 B; +642 B: dos 401 B + opl4 138 B do MSXgl, menos as minhas rotinas trocadas); dados terminam em 8C04h.
+      - telas 32, 40 e 80 colunas; ESC.  Erros: 7 mensagens iguais (menos o vazio, melhorado).
+      - motor == modelo Python: KABOOM 2228, HILLZONE 7693, TEMP2K 23464, SUBWAVE 44579 escritas (inclui efeitos 3 e D).
+      - 50,00 Hz; intervalos entre ticks (303 reais): mediana 17,0 / p95 33,5 / max 67,1 ms = igual ao build anterior.
+      - saida por ESC e por Ctrl-C: chip mudo (pico 1 e 8 de 32767).
+    Obs.: o breakpoint de medida passou a pegar 63 "ticks" falsos do COMMAND2 (o endereco de play_tick agora cai na regiao do COMMAND2 antes do
+    programa carregar); filtrados na analise.
+    NAO verificado: som no seu ouvido (o motor e o mesmo, validado no #7); Expert 3/MoonSound reais.
+    PENDENTE: etapa B (mapper: musica em segmentos, arquivos > 24 KB) - aguarda 'processar'.
+
+#11 Etapa B PROCESSADA (usuario: "Sim, processar B"): MUSICA EM SEGMENTOS DA RAM MAPPER (requisito original da etapa 1).
+    Estudado antes: skill msx-mapper-heap, MAPPER_ESTUDO.TXT, DOS2 System Spec 2.3.1/2.4, msxgl dos_mapper.c.
+    FEITO: rad_load.c (fatias de 13 KB com sobreposicao de 3 KB, cursor que escolhe o segmento, carga direta na janela da pagina 2,
+    rad_release), rad_format.h (RAD_SLICE etc., erros 10/11), main.c (opcao /T, mensagens "need N, free M", linha Mem), ui.c (linha Mem;
+    copia-sombra so das 11 linhas dinamicas: -720 B), aborth.s (+rad_release), dosx.s (thunks IX/IY), build.ps1 (dos_mapper.c; recusa dados > 8000h),
+    FERRAMENTAS\mkbigrad.py (.RAD sinteticos), leak.tcl, trace_*.tcl, capopl/rodar_teste com DIR/OPCOES/MACHINE. Buffer da TPA 24 KB -> 19 KB.
+    RADPLAY.COM = 10 927 B (era 8586 B no #10: +2,3 KB = mapper + carregador + fallback + thunks).
+    DEFEITOS ACHADOS NO CAMINHO (medidos, corrigidos): (a) dados invadiam a pagina 2 (8426h) -> buffer menor + sombra menor + guarda no build;
+      (b) o crt0 nao zera a area de dados: `if (path[0])` lia 0xFF e o arquivo nao abria (o DOS devolvia 0xCF); estaticas agora iniciadas
+      explicitamente; (c) funcoes de arquivo do MSXgl nao salvam IX/IY e o DOS corrompe os dois (spec) -> thunks em dosx.s.
+    MEDIDO (openMSX, CIEL): ver ARQUITETURA.TXT secao 2: 7 arquivos reais + 3 sinteticos iguais ao modelo (ate 56 622 escritas); tempo igual
+      ao da TPA (50,00 Hz; mediana 17,0 / p95 33,5 / max 67,2 ms); escassez 0 e 1 segmento com fallback para a TPA; 4 execucoes seguidas e
+      2 aborts reais sem vazar segmento; DOS vivo depois de toda saida; ESC e Ctrl-C deixam o chip mudo (pico 0 e 6); telas 32/40/80; erros.
+    MUDANCAS DE COMPORTAMENTO: a mapper e o padrao (a TPA e o plano B e /T); arquivo > 19 KB so toca com mapper; limite de 65535 B;
+      mensagens novas (sem mapper / poucos segmentos); versao 0.2.
+    NAO verificado: maquina de 128 KB real (a Sanyo sobe em Disk BASIC aqui; escassez foi SIMULADA com TEST_LEAVE); Expert 3 e MoonSound reais;
+      o som do binario final no seu ouvido (o motor nao mudou). O Makefile segue NAO executado (sem make).
+    PENDENTE: voce abrir o RADPLAY (mapper) e conferir; depois, se quiser, o que sobrou: ouvir os efeitos 5/salto, gancho H.TIMI em pagina 3
+      com paginacao (src\_futuro_isr), usar a mapper tambem para varios arquivos.
+
+#12 HD PADRAO (usuario: "Abra o radplay no openMSX com o HD padrao copiando todos os .RAD files para um unico local").
+    FEITO no HD PADRAO C:\FTP\hd4gmsx.dsk (gravacao pedida pelo usuario; conferido antes que nenhum openMSX o usava): criada a pasta \RADPLAY (hda1)
+    com RADPLAY.COM (10927 B) e 31 arquivos .RAD copiados de "RAD Files\" (33 la; 2 duplicatas exatas NAO copiadas: "HILLZONE (1).RAD" e
+    "PEVIL (1).RAD"). Nomes ajustados a 8.3 do DOS: "OPL3 Groove.rad" -> OPL3GROO.RAD, "Raster V2.rad" -> RASTERV2.RAD, "Waterfall.rad" -> WATERFAL.RAD;
+    demais so em maiusculas. Mapa original -> HD em test\hd_stage\_nomes.csv. NADA foi apagado ou sobrescrito (o script pula nomes que ja existem;
+    so o RADPLAY.COM e substituido, por ser o proprio programa). Ferramenta: FERRAMENTAS\abrir_hd.ps1 [-Nome KABOOM] (RECUSA se o HD estiver aberto).
+    Uma 1a tentativa falhou ANTES de gravar (o "diskmanipulator dir" nao aceita caminho; imagem intacta, conferido pela data) e foi corrigida.
+    AS 33 MUSICAS (cabecalhos lidos): 27 v1.1 (25 unicas, tocam) e 6 v2.1 (Cybernet, Dystopia, OPL3 Groove, Raster V2, Sad-1, Waterfall), que o RADPLAY
+    recusa com "Unsupported RAD version (v1.1 only)". As 25 v1.1 passam no parser e so usam recursos ja testados (nenhuma tem efeito 5 nem salto na
+    order list), EXCETO WEVEROCK: usa o efeito E (nibble 14), que o motor ignora. 7 sao maiores que o buffer da TPA e tocam so pela mapper:
+    ADITUP_2 (21,9 KB), INTOVOID (22,3), ISLAND (22,7), TOOLATE (22,8), RRSN (27,1) - sao os primeiros arquivos REAIS acima de 19 KB.
+    NAO verificado: som dessas 20 musicas novas (so o parser conferiu; o motor foi comparado com o modelo apenas nos 7 originais e nos sinteticos).
+
+
+#13 UI GRAFICA EM SCREEN 7 (usuario: "vamos faze-la funcionar em Screen 7 ... decidir juntos"). STATUS: REGISTRADO, NADA EXECUTADO (aguarda "processar").
+   Decisoes (suposicoes marcadas: padroes propostos, nao contestados pelo usuario):
+   a) RADPLAY.COM continua sendo a CLI de texto; a UI grafica e um alvo separado (RADGFX.COM). O motor aprovado nao muda.
+   b) SEM SPLASH SCREEN (pedido do usuario): entra direto na tela do player; splash.SC5 do sampler nao e usada.
+   c) Estilo do sampler (cinza com realces; VUs em laranja/azul/rosa/verde). Layout 512x212: topo titulo, painel de status,
+      9 barras VU (canais FM) com instrumento/nota, rodape ESC.
+   d) Recursos (atlas .UI) embutidos no .COM (SUPOSICAO); desenho em fatias por orcamento de escritas FM; tudo abaixo de 8000h.
+   e) Reuso do OPL4_SAMPLER: chgmod, vdp_reg, vdp_cmd, vdp_busy, vram_rle, vdp_pal, vtext_char, fonte C128, make_ui.py.
+   A medir depois: custo da tela sobre o motor; _chgmod com o DOS 2 da CIEL (SCREEN 1 de partida); restaurar o modo original ao sair.
+
+
+#14 MODULOS DO RADGFX (usuario: "Modulo : LOADER, Modulo : PLAYER?" -> "siim"). STATUS: REGISTRADO, NADA EXECUTADO (aguarda "processar").
+   Modulos eleitos: LOADER e PLAYER (como o sampler).
+   LOADER: lista .RAD da pasta atual (8.3 + tamanho), navega pastas/unidades (reuso de dos_ffirst/fnext/chdir/getcd/seld do OPL4_SAMPLER),
+      cima/baixo, RETURN toca, ESC sai; arquivos RAD v2.1 marcados como nao suportados; painel lateral com titulo/tamanho lidos do cabecalho.
+      RADGFX sem argumento abre no LOADER; com ARQUIVO.RAD vai direto ao PLAYER.
+   PLAYER: cabecalho/titulo, painel de status, 9 barras VU com instrumento e nota, rodape de teclas; TAB ou F10 volta ao LOADER; ESC sai.
+   Trocar de musica no programa: play_stop + opl_reset + rad_release + novo rad_load + play_init (pecas existentes; ajuste so no main do RADGFX).
+   Suposicoes (nao medidas): (1) os dois modulos no mesmo .COM, sem overlay, ate medir se cabe abaixo de 8000h; (2) LOADER lista so .RAD e
+      pastas, ordenado por nome; (3) a musica repete ao terminar; trocar so manualmente pelo LOADER.
+
+
+#15 CONCEPT DA UI DO MODULO PLAYER (usuario: "A partir do modulo PADS vamos derivar nosso proprio desenho"). STATUS: CONCEPT GERADO (so imagem), NADA EXECUTADO NO RADGFX.
+   Arquivo: CONCEPT\PLAYER_concept_v1.png (2x) e PLAYER_concept_v1_1x.png (512x212 real). Gerado por script PIL com a paleta e a fonte C128 do sampler.
+   Regras do usuario: teclas de funcao em UMA linha no rodape; VU na mesma posicao; PAINEL de largura total em 2 colunas com os dados do
+   instrumento (imagem anexa); visor dos nomes dos pads vira area do LOGO (a criar); sem pads; mesmas cores de texto do PADS.
+   Suposicoes do concept (a confirmar): VU com 9 canais FM em vez de L/R; coluna 1 = OP 1 do instrumento, coluna 2 = OP 2 (rotulo a conferir com a ordem
+   carrier/modulator do RAD); no lugar de Panning/Riff Speed (nao existem no RAD v1.1) ficam Feedback/Algorithm e Channel/Note-Fx; teclas F2 PAUSE,
+   F3/F4 CH-/CH+, F5 MUTE sao PROPOSTAS (o motor atual nao tem pausa nem mute).
+
+   #15 APROVADO pelo usuario ("Ahh.. aprovado"): concept v1 do PLAYER vale como desenho base. As suposicoes 1-4 acima seguem como padrao (nao contestadas).
+   Pendente: LOGO real (a criar pelo usuario) e concept do modulo LOADER. Nada executado; aguarda "processar".
+
+
+#16 CONCEPT DA UI DO MODULO LOADER (usuario: "Fazer LOADER"). STATUS: CONCEPT GERADO (so imagem), aguarda aprovacao. Nada executado no RADGFX.
+   Arquivo: CONCEPT\LOADER_concept_v1.png (2x) e LOADER_concept_v1_1x.png (512x212). Derivado do LOADER do OPL4_SAMPLER (mesma paleta/fonte).
+   Esquerda: PATH, DRIVE, lista (pastas laranja, .RAD v1.1 verde, v2.1 cinza com "N/A" vermelho; colunas tipo/tamanho/versao).
+   Direita: FILE/TITLE/VERSION/SIZE/SPEED/ORDERS/INSTRUM (lidos so do cabecalho), SELECTED/TYPE/MEMORY (mapper: precisa x livres), area do LOGO.
+   Rodape (uma linha): UP/DN Move, LF/RT Page, BS Up, A-H Drive, RET Play, ESC Back, Q Quit.
+   Suposicoes: nomes e tamanhos da lista sao ILUSTRATIVOS (nao medidos); campos do painel direito vindos do cabecalho RAD v1.1 (a conferir no codigo);
+   ESC volta ao PLAYER se ja ha musica, senao sai.
+
+   #16 APROVADO pelo usuario ("Sim, aprovado"): concept v1 do LOADER vale como desenho base. Suposicoes 1-3 seguem como padrao.
+   Concepts aprovados: PLAYER (#15) e LOADER (#16). Pendentes: LOGO real; plano de implementacao do RADGFX. Nada executado; aguarda "processar".
+
+
+#17 LOGO DO RADGFX (usuario: colocou CONCEPT\LOGO.png, "pode ser feito com glifos redefinidos ... cores ajustadas pela palette"). STATUS: REGISTRADO, NADA EXECUTADO.
+   Medido no arquivo: 872x133 px, RGBA, 7485 cores (fundo cinza ~180 com ruido + preto + degrade vermelho/azul + realces ciano/branco); letras "RAD" em blocos
+   com meio-tom em xadrez (dither). VISTO (nao medido): blocos de ~12-14 px; a grade de celulas ainda nao foi determinada.
+   Plano proposto: (1) fundo cinza vira preto/transparente; (2) quantizar para poucas cores da palette (preto, 2-3 vermelhos, 2-3 azuis, ciano, branco);
+   (3) reamostrar para a grade de celulas 8x8 e deduplicar tiles = glifos redefinidos do RADGFX (contar quantos); (4) paleta propria so do logo.
+   Pergunta pendente do usuario: tamanho desejado do logo no visor (hoje o visor tem 452x42 px) e se o logo ocupa so o lado esquerdo.
+
+
+#18 LOGO NA LARGURA DO VISOR (usuario: "Ajuste para a largura do VISOR e a altura ajuste para manter a escala"). STATUS: CONCEPT v2 GERADO, aguarda aprovacao.
+   Medido: conteudo do LOGO.png (sem a margem cinza) = 836x105 px; na largura do visor (450 px) a altura vira 57 px (a imagem inteira daria 69).
+   Visor passou de 42 para 57 px de altura (moldura y 6..64); o VU acompanha (ate a linha de status, 17 segmentos); status y 66..77; painel y 80..195.
+   Para o painel caber (14 linhas -> 12), Feedback/Algorithm foram para a linha de titulo da coluna 1 e Channel/Note para a da coluna 2 (SUPOSICAO).
+   Arquivo: CONCEPT\PLAYER_concept_v2.png (+ _1x). O LOGO no concept e so redimensionado (fundo cinza -> preto); a conversao em glifos/paleta e etapa de implementacao.
+
+
+#19 LOGO COMO MAPA DE GLIFOS (usuario: "a imagem foi criada a partir de GLYPOS e CP 437 coloridos ... logo seguir o mesmo padrao com GLYPOS xadrez redefinidos"). STATUS: REGISTRADO, NADA EXECUTADO.
+   Decisao: o logo NAO e bitmap; e um mapa de celulas 8x8 (indice de glifo + cor frente/fundo), com glifos redefinidos so do RADGFX (solido, xadrez 25/50/75%,
+   meios-blocos etc. - o conjunto exato sai da conversao). Visor 450x57 px = 56 x 7 celulas (448x56); razao do desenho 836x105 = 7,96:1 ~ 8:1 (MEDIDO).
+   Tamanho: bitmap 4 bpp 450x57 = 12.825 B (calculo) contra ~800 B do mapa 56x7x2 + tiles (estimativa, a medir).
+   Tentativa de detectar a grade no PNG: melhor palpite 8x8 (54% das celulas com <=2 cores) - INCONCLUSIVO (imagem reamostrada/ruidosa). Pedido ao usuario: o arquivo
+   original do logo (.ANS/.TXT em CP437) se existir, para usar as celulas exatas.
+   Paleta: indices 10/11 (rosa) eram dos pads e ficam livres no RADGFX -> podem virar vermelho vivo/ciano do logo (SUPOSICAO).
+
+
+#20 PESQUISA DA ORIGEM DO LOGO (usuario: screenshot do RAD Adlib Tracker de Windows, "talvez ele tenha o codigo liberado"). STATUS: PESQUISA FEITA (busca web), NADA BAIXADO NEM EXECUTADO.
+   Achado (fonte: paginas itch.io/realityproductions e 3eality.com, via busca): o pacote do RAD v2.0a (Windows/macOS, 2018) inclui o codigo do PLAYER, nao do tracker.
+   NAO encontrei fonte do tracker nem do logo; a licenca do codigo do player NAO foi confirmada. O logo e arte do grupo REALITY (autoria nao verificada) -> dar credito.
+   O site de docs (3eality.com) tem um cabecalho em arte ANSI/bloco: pode ser outra arte, nao necessariamente este logo (NAO verificado).
+   Caminho principal segue o #19: converter o PNG do usuario para mapa de celulas 8x8 (grade a confirmar), sem depender do original.
+
+
+#21 CONVERSAO AUTOMATICA DO LOGO (usuario: "Converter o PNG"). STATUS: FEITA, RESULTADO INSUFICIENTE; nada integrado ao RADGFX.
+   Ferramenta: FERRAMENTAS\logo_glifos.py [NCORES]; saidas em CONCEPT\: LOGO_mapa.txt/.bin (56x7 celulas, 2 bytes cada), LOGO_prev.png (original x reconstruido).
+   Medido (celulas 8x8, 7 glifos: solido, xadrez, 25%, meio-superior, meio-esquerdo, linhas h/v): erro de pixels 30,5% (6 cores), 31,6% (8), 33,3% (10);
+   78 a 95 combinacoes (glifo,frente,fundo) distintas. VISTO na previa: os tracos das letras nao alinham com a grade 8x8; a reconstrucao perde o meio-tom e as cores ficam foscas.
+   Conclusao: a grade real do PNG nao e 56x7 de 8x8 (ou o PNG foi reamostrado); a conversao automatica nao serve como esta. Alternativas: (a) usuario redesenha o logo em celulas
+   (editor ANSI/CP437) e eu importo; (b) eu desenho uma versao a mao em 56x7 celulas com degrade vermelho->azul e xadrez, para o usuario avaliar.
+
+
+#22 LOGO DESENHADO A MAO (usuario: "Desenhe uma versao"). STATUS: VERSAO 1 GERADA, aguarda avaliacao; nada integrado ao RADGFX.
+   Ferramenta: FERRAMENTAS\logo_desenho.py (letras R, A, D por retangulos de 4 px; faces em 5 cores com 4 colunas de transicao em XADREZ). Saidas em CONCEPT\:
+   LOGO_desenho.png (448x56), LOGO_desenho_prev.png, LOGO_desenho_mapa.txt/.bin, PLAYER_concept_v3.png (logo no visor).
+   Medido: mapa 56x7 celulas = 784 B; glifos usados: solido 299, meio-esquerdo 58, meio-superior 16, xadrez 15, quadrantes 4 (UL,UR,LL,LR); 28 combinacoes
+   (glifo,frente,fundo); erro de reconstrucao 64 pixels de 25.088 (0,26%, celulas com 3 cores no encontro das formas). Cores da paleta: 0, 11, 14, 10, 8, 9
+   (10 e 11 redefinidas: violeta (3,0,4) e vermelho vivo (7,1,1); eram o rosa dos pads).
+   VISTO: letras chapadas (sem o 3D do original); a perna do R e a ligacao R/A ficaram toscas. Sugestoes: sombra/realce, perna do R mais limpa.
+
+
+#23 LOGO REFINADO v2 (usuario: "Refinar o desenho"). STATUS: VERSAO 2 GERADA, aguarda avaliacao; nada integrado ao RADGFX. Versao 1 (#22) mantida.
+   Ferramenta: FERRAMENTAS\logo_desenho2.py. Letras R, A, D desenhadas DIRETO EM CELULAS 8x8 (15 x 7 celulas cada) com extrusao 3D: meia celula de sombra
+   nas bordas direita e de baixo de cada forma (cada celula segue com 2 cores: face + sombra); perna do R em degraus de 3 celulas.
+   Degrade: vermelho (face 11, sombra 14) -> violeta (10, sombra 14) -> azul (9, sombra 8); transicoes em XADREZ onde a celula e so face (colunas 12 e 30).
+   Medido: mapa 56x7 = 784 B; glifos usados: solido 278, meio-superior 73, meio-esquerdo 25, UL 11, LR 5 (5 tipos; o xadrez entra so nas colunas de transicao);
+   16 combinacoes (glifo,frente,fundo); erro de reconstrucao 0 pixels (todas as celulas tem <=2 cores).
+   Arquivos em CONCEPT\: LOGO_desenho2.png (448x56), LOGO_desenho2_aspecto.png (pixel 1,8x mais alto, como no video), LOGO_desenho2_prev.png, LOGO_desenho2_mapa.txt/.bin,
+   PLAYER_concept_v4.png. Paleta: 10 = (4,1,5), 11 = (7,1,1), 14 = (5,0,0), 8 = (0,2,4), 9 = (1,5,7).
+   NOTA: as previas 2x2 anteriores mostram o logo mais achatado que na tela real (pixel do SCREEN 7 e ~1,8x mais alto que largo, medido nas capturas do sampler).
+
+
+#24 LOGO ESCOLHIDO (usuario: "A proposta sem o refinamento era melhor"). STATUS: REGISTRADO, NADA EXECUTADO.
+   Vale a versao 1 (#22): CONCEPT\LOGO_desenho.png / LOGO_desenho_mapa.txt/.bin (FERRAMENTAS\logo_desenho.py) e PLAYER_concept_v3.png.
+   A versao 2 (#23, 3D com sombra) fica guardada como alternativa descartada; nada foi apagado.
+   Pendente conhecido da v1 (#22): perna do R e juncao R/A toscas - so serao tocadas se o usuario pedir.
+
+
+#25 LOGO COM UMA COR POR LETRA (usuario: "Vamos deixar cada letra com uma unica cor"). STATUS: GERADO, aguarda avaliacao; nada integrado ao RADGFX.
+   Base: versao 1 (#22), sem degrade e sem transicoes. R = vermelho (indice 11), A = violeta (10), D = azul claro (9) - CORES ESCOLHIDAS POR MIM (suposicao).
+   Ferramenta: FERRAMENTAS\logo_desenho3.py. Arquivos em CONCEPT\: LOGO_desenho3.png (448x56), LOGO_desenho3_aspecto.png, LOGO_desenho3_prev.png,
+   LOGO_desenho3_mapa.txt/.bin, PLAYER_concept_v5.png.
+   Medido: mapa 56x7 = 784 B; glifos: solido 314, meio-esquerdo 58, meio-superior 16, UR/UL/LR/LL 1 cada; 16 combinacoes; erro 0 px. O XADREZ nao e mais usado (so existia nas transicoes).
+   Paleta do logo: 0, 11=(7,1,1), 10=(4,1,5), 9=(1,5,7) - so 3 cores alem do preto (vs 5 antes), sobram indices.
+
+
+#26 VOLTA AO LOGO INICIAL (usuario: "Retorne ao seu desenho da logo inicial, esta melhor que a minha tentativa" - com a imagem do PLAYER_concept_v1). STATUS: REGISTRADO, NADA EXECUTADO.
+   Vale o logo do concept v1: tres listras /// (vermelho, laranja, amarelo) + "RAD" (azul) + "PLAYER" (branco), fonte C128 ampliada 3x (18x24 px por letra),
+   mais a linha "Reality Adlib Tracker v1.1 - OPL4 FM" em cinza (fonte 6x8). Desenho base do PLAYER = CONCEPT\PLAYER_concept_v1.png (visor 42 px, painel de 14 linhas
+   com Feedback/Algorithm e Channel/Note-Fx no rodape das colunas). Os ajustes #18 (visor 57 px, 12 linhas) e #19-#25 (logo em mapa de celulas / bitmap) ficam DESCARTADOS
+   (arquivos guardados, nada apagado). SUPOSICOES: (1) o layout volta ao do v1 junto com o logo; (2) o texto "LOGO AREA" do concept era so marcador e some; (3) o logo vira
+   glifos redefinidos (letras ampliadas pre-desenhadas) na implementacao - forma a decidir.
+
+
+#27 LIMPEZA DA PASTA CONCEPT (usuario: "limpe a area de concepts deixe apenas o que foi aprovado"). EXECUTADO.
+   Ficaram: PLAYER_concept_v1.png (+ _1x), LOADER_concept_v1.png (+ _1x) e LOGO.png (arquivo do proprio usuario, nao tocado).
+   Apagados (so saidas geradas por mim): PLAYER_concept_v2..v5 (+ _1x) e todos os LOGO_* gerados (LOGO_mapa, LOGO_prev, LOGO_desenho, _desenho2, _desenho3 em png/bin/txt).
+   Os scripts FERRAMENTAS\logo_glifos.py, logo_desenho.py, logo_desenho2.py, logo_desenho3.py seguem no lugar e regeneram os logos; os scripts dos concepts PLAYER (v1..v5) estavam
+   na pasta de rascunho da sessao e NAO foram guardados no projeto.
+
+
+#28 PARAMETROS DE EXECUCAO DO RADGFX (usuario: "radgfx kaboom.RAD ja entra direto no PLAYER tocando, sem parametro abre o LOADER"). STATUS: REGISTRADO, NADA EXECUTADO.
+   Decidido pelo usuario: (1) RADGFX ARQUIVO.RAD -> entra direto no PLAYER, ja tocando; (2) RADGFX sem parametro -> abre o LOADER.
+   Suposicoes minhas (a confirmar):
+   a) a extensao pode faltar: RADGFX KABOOM tenta KABOOM.RAD; caminho com pasta/unidade aceito (A:\RADPLAY\KABOOM.RAD).
+   b) RADGFX PASTA\ ou RADGFX A: -> abre o LOADER nessa pasta/unidade.
+   c) /T = forca o buffer na TPA (como no RADPLAY); /? ou /H = ajuda em texto, sem entrar em SCREEN 7. Opcoes em qualquer posicao, sem diferenciar maiuscula/minuscula.
+   d) erro com arquivo dado na linha de comando (nao existe, nao e RAD v1.1, v2.1, sem memoria): mensagem de TEXTO em ingles e sai ANTES de mudar o modo de video.
+   e) PLAYER: ESC sai do programa; TAB ou F10 abre o LOADER (a musica continua ate escolher outra); no LOADER, ESC volta ao PLAYER se ha musica, senao sai. Ao sair, restaura o modo de video original.
+   f) o LOADER aberto a partir do PLAYER comeca na pasta do arquivo que esta tocando.
+   g) RADPLAY.COM (CLI de texto) mantem os parametros atuais: ARQUIVO.RAD [/T].
+
+   #28 APROVADO pelo usuario ("Aceito"): suposicoes a) a g) valem como definidas. Aguarda "processar"; nada executado.
+
+
+#29 CONCEITO DE MOTOR (ENGINE) DO PLAYER (usuario: "codigo estruturado para ser reutilizado como player de outros formatos ... adotar o conceito de MOTOR do player"). STATUS: PROPOSTA REGISTRADA, NADA EXECUTADO.
+   Camadas: (1) SHELL = LOADER + PLAYER + UI SCREEN 7 + parametros (#14, #28), sem saber de formato; (2) MOTOR = um por formato (RAD agora), atras de uma interface unica;
+   (3) SERVICOS compartilhados = armazenamento (mapper/TPA, fatias), timer (JIFFY), DOS (thunks), driver de chip (OPL4 FM; outros chips depois).
+   Interface do motor (a definir em C, tabela de funcoes por motor): nome e extensoes; sonda de cabecalho (reconhece o arquivo sem carregar tudo); carregar/liberar;
+   info da musica (titulo, ordens...); iniciar/parar; tick; taxa de tick; numero de canais; estado por canal (nivel, nota, instrumento) para o VU; "painel" = lista de linhas
+   (rotulo, valor, maximo) em 2 colunas que o motor preenche (RAD: parametros dos 2 operadores) e a UI desenha sem conhecer o formato.
+   Registro de motores: tabela fixa em tempo de compilacao (sem overlay). O LOADER lista as extensoes de todos os motores e escolhe o motor pela extensao + sonda.
+   Divisao do codigo atual: rad_load.c mistura leitura em segmentos (generica) e parse RAD (especifico) -> separar armazenamento e formato. O overlap de 3 KB das fatias vira
+   parametro do motor (maior registro que cruza segmento).
+   Regra do projeto: RADPLAY.COM (release aprovada) NAO e refatorado; a estrutura nasce no alvo novo RADGFX (copia/experimento) e so depois, se o usuario aprovar, o RADPLAY migra.
+   Suposicoes (a confirmar): (a) motores ligados em tempo de compilacao; (b) tick por taxa fixa em Hz no inicio, com gancho para motores de espera variavel (VGM/IMF) depois;
+   (c) um motor por vez em memoria; (d) estrutura de pastas src\core, src\engines\rad, src\chips\opl.
+
+   #29 APROVADO pelo usuario ("Aceito"): suposicoes a) a d) valem como definidas. Aguarda "processar"; nada executado.
+
+
+#30 RADGFX ETAPA 1 PROCESSADA (usuario: "Processar", apos #14, #28, #29): MOTOR + ESTRUTURA EM CAMADAS. Tela AINDA e a de texto (a SCREEN 7 e a etapa 2).
+   Criado (copias; os arquivos planos de src\ continuam sendo o RADPLAY.COM, que NAO foi alterado: rebuild = 10927 B, igual ao de antes):
+     src\core\      engine.h/.c (interface + registro), store.h/.c (armazenamento generico mapper/TPA, vindo do rad_load.c), main.c (shell), ui.h/.c (tela de texto pelo motor),
+                    timer, rdos, dosio.s, dosx.s, aborth.s (chama store_release), uivram.s, msxgl_config.h
+     src\engines\rad\  rad_format.h, rad_parse.c (formato + cursor via store_at), rad_play.c/.h (motor de reproducao), rad_engine.c (engine_t RAD + geometria das fatias)
+     src\chips\opl\    opl.c/.h
+   build.ps1 -Target RADGFX -> build\RADGFX.COM = 11705 B; dados terminam em 7FC9h (limite 8000h; folga 55 B). Antes do corte estourava: 8204h.
+   Parametros (#28) ja valendo: ARQUIVO[.RAD] toca; sem extensao tenta .RAD; /T; /? e /H = ajuda; extensao sem motor = erro em texto. SEM argumento: so mostra a ajuda
+   (o LOADER e a etapa 4). Pasta/unidade como argumento: etapa 4.
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD):
+     - escritas FM == modelo Python (radmodel.py): KABOOM 904, HILLZONE 4442, 8LAME 2057, ADITUP_1 2283, PEVIL 1215, SUBWAVE 2297, TEMP2K 2459; com /T em ADITUP_1 2283;
+       arquivos grandes por varias fatias: BIG17 13467, STRADDLE 13461, BIG58 (4 segmentos) 13454 - todas IGUAIS.
+     - mensagens de erro (ajuda, sem extensao, extensao desconhecida, nao encontrado, BADSIG, BADVER, TRUNC1, TRUNC2, EMPTY) corretas.
+     - 16 execucoes seguidas de BIG58 (4 segmentos cada = 64 > livres), alternando ESC e Ctrl-C, e 16 com -DTEST_ABORT: todas rodaram e o DOS ficou vivo (sem vazamento).
+     - tela de texto em 40 colunas: correta (HILLZONE).
+   NAO verificado: (1) com -DTEST_ABORT as saidas mostraram "Stopped." = caminho normal; que o abort REAL do DOS (_DEFAB -> aborth.s -> store_release) rodou NAO foi confirmado
+     (so a ligacao do simbolo, pela compilacao); (2) tempo/jitter dos ticks e custo da tela nao foram remedidos nesta etapa; (3) /T so conferido pelas escritas, nao pela linha Mem;
+     (4) Expert 3 e MoonSound reais; (5) Makefile nao foi atualizado (nunca foi executado).
+   MUDANCAS DE COMPORTAMENTO vs RADPLAY (so da tela de texto provisoria): sem texto em 80 colunas (cai para a linha unica "Playing ... (RAM mapper, N seg)"), porque os 480 bytes
+     do espelho da tela nao cabem abaixo de 8000h. OBSERVADO: nesta rodada o DOS do openMSX subiu em 80 colunas por padrao (a nota antiga dizia SCREEN 1 de 32); nao investigado.
+   Ferramentas novas: FERRAMENTAS\radgfx_err.tcl, radgfx_tela.tcl, leak_gfx.tcl; capopl.tcl passou a apagar RADGFX.COM antes de importar.
+   Armadilha (minha): um helper de substituicao do PowerShell com UM unico par [a,b] achata o array e troca LETRAS soltas do arquivo; engine.h/.c foram corrompidos e reescritos
+     (conferido por busca de lixo; build e testes passaram depois). Para uma so troca, usar Edit.
+   PROXIMO: etapa 2 = base SCREEN 7 (chgmod, VDP, paleta, fonte, atlas) e o desenho estatico do PLAYER; o orcamento de 8000h sera o gargalo (a tela de texto sai, o atlas fica na VRAM).
+
+
+#31 RADGFX ETAPA 2 PROCESSADA (usuario: "Etapa 2"): BASE SCREEN 7 + PLAYER ESTATICO. A tela de texto da etapa 1 saiu; o PLAYER aprovado (#15/#26, logo inicial) aparece em SCREEN 7.
+   Novos arquivos: src\core\vdp.s (rotinas de VDP copiadas do OPL4_SAMPLER hwcom.s: chgmod, vdp_reg, vdp_wait, vram_begin, vram_rle, vdp_pal, vtext_char), gfx.c/.h
+   (gfx_open/gfx_close/gfx_text), font6.h (95 glifos 6x8 da FONTC128, os mesmos do sampler), ui.c/.h reescritos (ui_init abre SCREEN 7 e escreve o nome do arquivo
+   na linha de status; ui_update vazio ate a etapa 3; ui_done sai do modo). FERRAMENTAS\make_ui_player.py gera build\RADGFX.UI (fundo estatico: moldura, logo, rotulos,
+   caixas, botoes; 18184 B = cabecalho 'RUI1' + paleta + RLE de 54272 B decodificados, mesmo formato do MSXSAMP4.UI) e out\ui_player_preview.png.
+   Fluxo: RADGFX.UI e procurado na PASTA ATUAL (SUPOSICAO minha, como o sampler); se faltar ou for invalido o programa toca com a linha de texto + aviso, sem SCREEN 7.
+   Entrada: BAKCLR/BDRCLR=0, CHGMOD(7) pela BIOS, sprites off (R#8), 212 linhas (R#9), paleta, tela desligada na carga (R#1), RLE em blocos de 256 B, tela ligada.
+   Saida (ESC, Ctrl-C ou abort do DOS - aborth.s chama gfx_close): cores originais de volta, CHGMOD(modo antigo), paleta MSX2 padrao. A tela de texto e limpa (CHGMOD).
+   build.ps1 -Target RADGFX -> RADGFX.COM = 12064 B; dados terminam em 7F62h (folga 158 B; limite 8000h). Para caber: bloco de leitura 256 B (1 KB estourava em 866 B) e
+   BUFSIZE 19200 (cabe o maior exemplo, 19109 B; era 19456).
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD):
+     - tela: screenshot out\s7_tocando.png mostra o PLAYER inteiro (logo, status com KABOOM.RAD em verde, painel, rodape) - CONFERIDO A OLHO; out\s7_depois_esc.png mostra o
+       texto de volta, em azul/branco (cores originais), com "Stopped." e o prompt; o DOS responde ("ver").
+     - carga do RADGFX.UI: ~1,6 s emulados (1a escrita no OPL: 5,77 s sem UI x 7,35 s com UI, KABOOM).
+     - escritas FM == modelo ate o ESC nos 7 arquivos, com a tela ligada: KABOOM 1994 escritas, HILLZONE 7873, 8LAME 5054, ADITUP_1 3653, PEVIL 3701, SUBWAVE 4047,
+       TEMP2K 5635 (a primeira diferenca e SO o opl_reset do ESC; o modelo cobre mais ticks do que a execucao tocou).
+     - 16 execucoes seguidas de BIG58 (4 segmentos, 64 > livres), alternando ESC e Ctrl-C: todas tocaram (457 a 493 escritas 2 s apos o inicio), DOS vivo e tela de texto de volta.
+     - sem RADGFX.UI: toca em modo texto e mostra o aviso "(RADGFX.UI not found in the current folder...)".
+   NAO verificado: (1) jitter dos ticks (a tela e estatica nesta etapa; a medicao e da etapa 3); (2) se Ctrl-C passou pelo abort REAL do DOS ou pela tecla (as execucoes
+     ctrlc nao mostram "Stopped." - sugere abort real, NAO confirmado); (3) Expert 3 / MoonSound reais e o V9958 real (so openMSX; regra do usuario: V9938=V9958 em SCREEN 7);
+     (4) a tela restaurada em 80 colunas (so vi a de 40); (5) o timing dos bytes na VRAM no hardware real (openMSX nao emula a perda de bytes; a rotina segue a regra de 28 ciclos).
+   Armadilhas medidas: get_screen do openMSX da erro/trava em SCREEN 7 (usar screenshot e contar escritas FM); a carga de BIG58 (52 KB) leva ~12 s emulados; em PowerShell as
+     variaveis de ambiente nao passam de uma chamada a outra. Para rodar: copiar build\RADGFX.COM e build\RADGFX.UI para a MESMA pasta e executar a partir dela.
+   PROXIMO: etapa 3 = campos vivos (ORD/PAT/LINE/SPD, taxa do tick, memoria), VU de 9 canais e painel do instrumento (interface engine_t ganha o "painel"), com a medicao do
+     jitter dos ticks; o orcamento de 8000h (158 B de folga) deve apertar, e atlas/fonte em disco ou na VRAM sao as alternativas.
+
+
+#32 RADGFX ETAPA 3 PROCESSADA (usuario: "Etapa 3"): CAMPOS VIVOS, VU E PAINEL DO INSTRUMENTO (SCREEN 7). Jitter medido.
+   Novo/alterado: engine_t ganhou panel(ch, col, v[14]) (RAD: e_panel em rad_engine.c); vdp.s ganhou vdp_cmd (HMMV), vseg (segmento de VU escrito direto na VRAM) e kbrow (matriz do
+   teclado); gfx.c ganhou gfx_fill/gfx_vseg/gfx_keyrow e gfx_text/gfx_vseg agora aceitam x de 16 bits; ui.c reescrito (vivo). make_ui_player.py: rotulos da linha de status deslocados
+   (nome do arquivo de ate 12 caracteres) e segmentos do VU em x = 468 + 4*canal (par).
+   O que aparece: nome do arquivo; ORD nn/LL, PAT, LINE, SPD; taxa do tick (50.0Hz); onde a musica mora (MAP n SEG / TPA); VU de 9 canais (13 segmentos: verde < 8, amarelo < 11,
+   vermelho); painel de 2 colunas com os valores do instrumento do canal selecionado (texto + barra cinza por HMMV); titulos "Instrument [nn]: OP 1" e "CH n / FM (of 9)".
+   F3 / F4 = canal anterior / proximo (lidos na matriz do teclado). NAO implementados: F1 HELP, F2 PAUSE, F5 MUTE, F10 LOAD (so desenhados); linha "Note/Fx" fica sem valor.
+   SUPOSICOES minhas (a confirmar): (1) coluna 1 = MODULADOR e coluna 2 = PORTADORA (nomenclatura OPL; nao conferi com o RAD tracker - uma comparacao de um instrumento resolve);
+     Feedback/Algorithm na coluna 1 (como no concept v1); (2) o painel SEGUE o canal que acaba de receber uma nota (modo automatico) ate a primeira vez que F3/F4 e usado;
+     (3) "Volume" = 63 - TL do operador; Sustain = nivel de sustain (nibble alto de r80); (4) BUFSIZE do buffer da TPA caiu de 19200 para 16384 (so afeta /T e maquina sem mapper;
+     arquivos maiores so tocam pela mapper); (5) o painel mostra zeros quando o canal nao tem instrumento carregado.
+   build.ps1: o alvo RADGFX compila com --max-allocs-per-node 100000 (codigo ~660 B menor, MEDIDO: dados terminavam em 810Bh sem a opcao e em 7E75h com ela); o build leva ~225 s
+     (antes ~30 s). RADGFX.COM = 14507 B; dados terminam em 7E75h (folga 395 B; limite 8000h). Para a etapa 4 (LOADER) a folga e pequena: ver opcoes abaixo.
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD):
+     - tela conferida por screenshot (out\s7_tocando.png, s7_f4.png): campos, VU, barras e valores aparecem; F4 muda o canal (titulo CH n e linha Channel acompanham).
+     - JITTER (play_tick, tempo emulado, depois dos 4 s iniciais, 10 s de musica): motor sozinho (RADNOUI = -DNO_UI_UPDATE) x UI viva: HILLZONE 50,1/s x 50,0/s, mediana 17,0 x 17,0,
+       p95 33,5 x 33,5, p99 50,6 x 50,6, max 50,7 x 65,8 ms, >40 ms: 19 x 19; KABOOM 50,0/s x 49,9/s, max 33,4 x 33,5, 0 x 0 acima de 40 ms; SUBWAVE 50,1/s x 50,1/s, max 50,0 x 33,5.
+       Ou seja: a UI viva nao mudou o jitter de forma mensuravel (um outlier de 65,8 ms em HILLZONE). Escritas FM por 0,5 s (HILLZONE) praticamente iguais com e sem UI
+       (ex.: 240 232 294 350 202 302 302 x 240 232 294 350 220 284 302).
+     - escritas FM == modelo Python ate o ESC nos 7 arquivos com a UI viva: KABOOM 2166, HILLZONE 8093, 8LAME 5622, ADITUP_1 3919, PEVIL 3959, SUBWAVE 4665, TEMP2K 5843.
+     - 16 execucoes seguidas de BIG58 (4 segmentos), alternando ESC e Ctrl-C: todas tocaram, DOS vivo.
+   NAO verificado: (1) hardware real (Expert 3, V9958, MoonSound): o openMSX nao emula a perda de bytes da VRAM; (2) transiente dos primeiros ~2 s de musica com a tela se preenchendo:
+     as escritas FM nao mostraram atraso, mas os instantes do play_tick nessa fase ficaram contaminados por acertos falsos do breakpoint (o ponto de parada tambem dispara com codigo do DOS)
+     - conclusao so pelas escritas FM; (3) mapeamento modulador/portadora x colunas do RAD tracker; (4) outros arquivos alem dos 7 (v2.1 nao toca).
+   ARMADILHAS medidas: breakpoint do openMSX em endereco da TPA tambem pega codigo do DOS que passa ali: condicionar a uma variavel do programa, e BSS nao e zerado (a variavel
+     pode valer 1 antes de o programa rodar); `ei` seguido de `di` (vwait) nunca deixa a interrupcao entrar - esperar so comandos curtos do VDP; amostrar o PC antes de o programa
+     rodar da simbolos do programa errado.
+   OPCOES de memoria para a etapa 4 (LOADER): (a) overlay do LOADER (sampler usa .OVL em segmento da mapper); (b) mover codigo para a pagina 3 (C000h-D7FFh, ~6 KB livres) com area
+     propria; (c) reduzir mais o BUFSIZE (so /T); (d) enxugar texto/strings. A decidir com o usuario.
+
+
+#33 RADGFX ETAPA 4 PROCESSADA (usuario: "Area na pagina 3" para a memoria, e "Processar"): AREA HIGH (pagina 3) + LOADER + troca de musica. Tudo ao mesmo tempo.
+   (A) AREA HIGH. build.ps1 -Target RADGFX compila ui.c e engines\rad\rad_engine.c com --codeseg HIGH --constseg HIGH, liga a area _HIGH em C000h
+       (-Wl-a _HIGH = 0xC000: o NOME no link tem o sublinhado e a opcao e -a, nao -b; medido) e divide o ihex em RADGFX.COM (trecho baixo) e RADGFX.HI (trecho alto,
+       3323 B = C000h..CCFAh). main.c le o .HI para C000h na partida (load_high) ANTES de chamar qualquer coisa dele; a rotina de abort (aborth.s) so chama codigo baixo.
+       Limite de 4 KB (C000h..CFFFh, build recusa acima): sobram ~2,8 KB de pilha ate D806h (SP inicial; margem NAO medida em uso real). Sao 3 arquivos juntos na PASTA ATUAL:
+       RADGFX.COM, RADGFX.HI, RADGFX.UI.
+   (B) UI de duas paginas: RADGFX.UI = 28360 B (PLAYER na pagina 0 + LOADER na pagina 1, um fluxo RLE); gfx_show(p) troca a pagina EXIBIDA (R#2 = 1Fh/3Fh) sem recarregar;
+       gfx_pg escolhe onde gfx_text/gfx_fill desenham. Carga ~3,3 s antes da musica comecar (as duas paginas).
+   (C) LOADER (src\core\loader.c, dosdir.s = _FFIRST/_FNEXT/_CHDIR/_GETCD/_SELDSK/_CURDRV do OPL4_SAMPLER; engine_t ganhou describe()): lista pastas e arquivos de extensao
+       conhecida, ordenados (pastas primeiro, ".." entra, "." nao), ate 96 entradas por pasta; PATH, DRIVE, painel direito (FILE, TITLE, VERSION, SIZE, SPEED, SELECTED, TYPE) lido
+       do cabecalho do arquivo SELECIONADO (64 bytes, em 3 chamadas de DOS, uma por passada); v2.1 e invalidos aparecem cinza depois de selecionados e "VERSION NOT SUPPORTED".
+       Teclas: cima/baixo, esquerda/direita = pagina, RET (entra na pasta / toca), BS (pasta acima), A-H (unidade), ESC/TAB (volta ao PLAYER se ha musica, senao sai), Q (sai).
+       Todo desenho e incremental: UMA operacao pequena por passada (leitura de UMA entrada de pasta; uma linha = 5 operacoes; um trecho de texto <= 8 glifos).
+   (D) Fluxo: RADGFX (sem argumento) abre o LOADER; RADGFX ARQUIVO toca direto no PLAYER; no PLAYER, TAB ou F10 (SHIFT+F5) abre o LOADER (a musica continua); escolher um arquivo
+       para a musica atual, libera a mapper e carrega a nova; erro de carga aparece na linha de mensagem do LOADER. Ctrl-C sai de qualquer tela. store_init() novo: o abort pode
+       rodar antes de qualquer carga.
+   (E) Memoria abaixo de 8000h: BUFSIZE do buffer da TPA = 12288 (era 16384; so afeta /T e maquina sem mapper); dados terminam em 7C9Ah (folga 870 B).
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD):
+     - LOADER por screenshot: lista com cores (pasta laranja, arquivo verde, selecionado em barra branca), PATH, DRIVE, painel direito com titulo, versao, tamanho, velocidade;
+       BADSIG = "NOT A VALID FILE", CYBERNET = "VERSION 2.1 / VERSION NOT SUPPORTED"; entrar em SUB (RET), voltar (BS), subir para a raiz (RET em ".."), paginacao (direita/esquerda)
+       na raiz (mais de 16 entradas), troca de musica pelo LOADER (KABOOM -> HILLZONE) com o PLAYER voltando vivo e sem restos de barras da musica anterior.
+     - a musica continua com o LOADER aberto (escritas FM por segundo iguais; ver jitter abaixo) e o DOS fica vivo ao sair.
+     - JITTER dos ticks (HILLZONE, tempo emulado): PLAYER estavel 50,0/s, mediana 17,0, p95 33,5, max 50,6 ms; LOADER aberto e navegando 50,0/s, mediana 16,7, p95 49,9, p99 67,0,
+       max 67,1 ms, 29 de 384 intervalos > 40 ms; PLAYER de volta 50,0/s, p95 33,5, max 50,7. Ou seja: nenhum tick perdido, mas com o LOADER ativo o ritmo oscila ate ~3 quadros
+       (ler o cabecalho em 1 chamada de DOS chegou a 113 ms; dividida em 3 passadas caiu para 67 ms).
+     - escritas FM == modelo Python ate o ESC nos 7 arquivos pela linha de comando (RADGFX ARQUIVO): KABOOM 1842, HILLZONE 7341, 8LAME 4672, ADITUP_1 3591, PEVIL 3395, SUBWAVE 3611,
+       TEMP2K 5326; 16 execucoes seguidas de BIG58 (4 segmentos), ESC e Ctrl-C: todas tocaram (~3.230 a 3.290 escritas em 2 s depois do inicio), DOS vivo.
+   NAO verificado / limites: (1) tecla de UNIDADE (A-H): codigo escrito mas nao testado com 2a unidade; "B" nesta configuracao nao mostrou aviso (pode ser unidade valida);
+     (2) hardware real (Expert 3, V9958, MoonSound); (3) pilha: so a conta (2,8 KB livres); (4) mais de 96 arquivos numa pasta: so os 96 primeiros; (5) ORDERS/INSTRUM e MEMORY do concept
+     do LOADER NAO foram feitos (so SPEED, VERSION, SIZE, TITLE); (6) arquivos .RAD v1.1 ruins so ficam cinza depois de selecionados (ler todos os cabecalhos custaria ~50 ms cada);
+     (7) F1 HELP, F2 PAUSE, F5 MUTE seguem so desenhados; (8) o transiente do inicio do PLAYER pelo LOADER nao foi medido; (9) ESC no LOADER sem musica sai do programa.
+   Armadilhas medidas: sdcc nomeia a area com sublinhado (_HIGH) e o sdld usa "-a" no arquivo .lk; o .COM de ihex com 2 trechos precisa de divisao propria (sdobjcopy enche o vao com zeros:
+     arquivo de 32 KB); buffer cru de nome em struct tem lixo depois do NUL (preencher/copiar uma vez); o harness de repeticao disparou cedo com os 150 writes do opl_reset (esperar mais escritas).
+
+
+#34 RADGFX GRAVADO NO HD PADRAO (usuario: "Gravar no HD"). EXECUTADO. Imagem C:\FTP\hd4gmsx.dsk conferida LIVRE (nenhum openMSX com ela aberta) antes de gravar.
+   Gravados em \RADPLAY (ao lado dos 31 .RAD e do RADPLAY.COM): RADGFX.COM 16064 B, RADGFX.HI 3323 B, RADGFX.UI 28360 B (versao de 22-Nov-26 09:48 / 09:22).
+   Pasta passou de 34 para 37 entradas: nada do usuario foi apagado ou sobrescrito; o openMSX usado para gravar fechou sozinho (script FERRAMENTAS\gravar_hd.tcl).
+   Para ouvir no MSX/openMSX: cd \RADPLAY e depois  RADGFX  (abre o LOADER)  ou  RADGFX KABOOM  (toca direto). Os tres arquivos tem de estar na pasta atual.
+   AVISO: o RADGFX NAO foi testado no hardware real (Expert 3 / MoonSound); o RADPLAY.COM continua intacto no mesmo lugar.
+
+
+#35 RELEASE 0.1 (usuario: "Crie pasta para release e considere essa versao 0.1 e assim vamos com incrementos quando solicitado"). EXECUTADO.
+   Pasta RELEASES\R01_0.1 (mesmo esquema do OPL4_SAMPLER: Rnn_versao): RADGFX.COM/.HI/.UI (hashes iguais aos do build e aos gravados no HD), LEIAME.TXT (uso, limites, o que foi
+   e nao foi verificado, creditos), LICENSE_MSXGL.md, MODULOS\01_PLAYER.png e 02_LOADER.png (capturas do openMSX) e FONTES_0.1.zip (fontes para refazer).
+   Regra daqui para frente: esta pasta fica CONGELADA; a proxima versao so nasce quando o usuario pedir (R02 = 0.2 ...), sem trocar a release anterior; o programa mostra "RADGFX 0.1" na ajuda.
+
+
+BLOCO DE AJUSTES NO RADPLAY.COM (CLI de texto) - pedidos do usuario. STATUS: REGISTRADOS (#36 a #40), NADA EXECUTADO; aguardam "processar".
+Regras: o RADPLAY.COM atual (10927 B, "RADPLAY 0.2") e guardado como RADPLAY.R01 antes de trocar o de producao; o RADGFX 0.1 (RELEASES\R01_0.1) NAO muda; a mudanca nasce em src\ (arquivos planos).
+
+#36 LINHA DE SEPARACAO. "Desenhar uma linha com o character 57h ASCII MSX, e depois dela a barra de instrumentos, repetir a mesma linha ao final das barras."
+    Uma linha da largura da tela com o byte 57h, ANTES das barras de instrumentos e outra IGUAL DEPOIS delas. SUPOSICAO: o byte 57h e gravado como esta na tabela de nomes da VRAM
+    (na fonte padrao do MSX 57h e a letra "W"; se a fonte do usuario tiver um tracado de linha nesse codigo, sai a linha; se nao, sai uma fileira de W - o usuario confirma ao ver).
+
+#37 BARRAS DE INSTRUMENTOS. "2 colunas com barras de dimensoes proporcionais ao espaco escolhido; caractere de fundo FAh; caractere de preenchimento DDh."
+    As 9 barras (1 por canal FM) passam a 2 COLUNAS: canais 1-5 na esquerda, 6-9 na direita (5 linhas em vez de 9). Largura de cada barra = metade da largura da tela menos o
+    rotulo (n e instrumento), logo proporcional ao modo (32, 40 ou 80 colunas). Parte vazia = caractere FAh, parte cheia = caractere DDh (escritos como codigos na VRAM).
+    O nivel segue o mesmo (atividade 0..64). Rotulo por barra continua "n iNN" (ex.: "1 i03").
+
+#38 TECLAS. "SPACE: play/pause; <- / ->: NEXT/PREVIOUS (navegar pelo diretorio; o proximo/anterior arquivo e o escolhido)."
+    SPACE alterna pausa: pausa = parar os ticks e SILENCIAR o chip (key-off em todos os canais), mostrando "PAUSED"; ao voltar o timer recomeca de onde parou (a musica NAO reinicia).
+    Seta direita/esquerda: proximo/anterior arquivo .RAD da PASTA ATUAL, para a musica atual e toca a outra (volta ao 1o/ultimo no fim da lista).
+    SUPOSICOES: ordem = alfabetica pelo nome (maiusc/minusc iguais); a lista e lida UMA vez na partida (arquivos acrescentados depois nao entram); so .RAD; arquivos v2.1 ou invalidos
+    sao PULADOS (tenta o seguinte); ESC e Ctrl-C continuam saindo. Teclas de cursor do MSX: esquerda 1Dh, direita 1Ch (devolvidas pelo _DIRIO).
+    CUSTO: ler a pasta exige _FFIRST/_FNEXT (dosdir.s do RADGFX) e uma lista em RAM (~32 nomes de 13 B + indices). O RADPLAY tem so ~370 B livres abaixo de 8000h; vai ser preciso
+    baixar o buffer da TPA de 19456 para ~16384 (o /T so aceita arquivos ate esse tamanho; pela mapper nada muda). A decidir/confirmar ao processar.
+
+#39 TITULO. "texto muda para 'RADPLAY - Reality Adlib Tracker player for OPL4'."
+    A linha 0 da tela passa a ser esse texto. SUPOSICAO: com 32 colunas (padrao do DOS da CIEL) ele nao cabe (48 caracteres): mostra o que couber da esquerda para a direita
+    (ou a forma curta "RADPLAY - Reality Adlib Tracker" ate onde der); em 40 colunas tambem corta; so em 80 colunas aparece inteiro. Tambem vale para a mensagem de uso (linha de comando).
+
+#40 CREDITO. "Inserir linha de texto 'Created by OldBitsBR - 2026'."
+    Uma linha fixa com esse texto (27 caracteres, cabe em 32 colunas). SUPOSICAO: logo abaixo do titulo (linha 1), deslocando as demais; o usuario diz se prefere no rodape.
+
+    LEIAUTE PROPOSTO (32 colunas; linhas): 0 titulo | 1 credito | 2 arquivo | 3 titulo da musica | 4 memoria | 6 ordem | 7 linha | 8 tick | 10 linha de W | 11-15 barras (2 colunas) |
+    16 linha de W | 18 "SPACE pause  <- -> file  ESC quit". Em 25 linhas de tela cabe.
+    PERGUNTA UNICA (do usuario): o byte 57h e mesmo o desejado (na fonte padrao e "W")? Se for outro, e so trocar o codigo.
+
+
+BLOCO RADPLAY #36 a #40 PROCESSADO (usuario: "Processar"). RADPLAY.COM = 12584 B (era 10927 B, "0.2"); o anterior ficou em build\RADPLAY.R01. RADGFX 0.1 (RELEASES\R01_0.1) NAO mudou.
+   #36 linha do byte 57h: linhas 10 e 16, largura da tela, antes e depois das barras. FEITO. (Na tela do openMSX o 57h saiu como a letra "W": e a fonte padrao; o usuario confirma ao ver.)
+   #37 barras: 9 canais em 2 colunas (1-5 esquerda, 6-9 direita; linhas 11 a 15), "n iNN" + barra de DDh (cheio) e FAh (vazio), largura = metade da tela - 7 (80 col: 33; 40 col: 13).
+       FEITO. No dump de texto do openMSX os codigos DDh/FAh aparecem como bloco/ponto (fonte do dump), nao conferido contra a fonte real do MSX.
+   #38 SPACE / setas: SPACE alterna pausa (para os ticks, key-off em todos os canais, linha 17 "PAUSED"; ao voltar o timer recomeca, a musica continua); seta direita/esquerda = proximo/anterior
+       .RAD da pasta do arquivo (lista lida UMA vez na partida pelo _FFIRST/_FNEXT = novo src\flist.c + dosdir.s, ate 32 nomes, alfabetica); arquivos que nao carregam sao pulados;
+       a tela e redesenhada por inteiro a cada troca. Buffer da TPA: 19456 -> 16384 (so /T; dados terminam em 7A2Fh, folga 1,5 KB: cabe subir ate ~17,4 KB se quiser).
+   #39 titulo: "RADPLAY - Reality Adlib Tracker player for OPL4" na linha 0 e na ajuda; em 40 colunas corta ("...player f"), em 80 cabe.
+   #40 credito: "Created by OldBitsBR - 2026" na linha 1; as demais linhas desceram (arquivo 2, titulo 3, memoria 4, ordem 6, linha 7, tick 8, ajuda 18).
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD): layout por dump de texto em 80 e 40 colunas; PAUSA: 0 escritas FM em 2 s (tocando: ~1180; depois de voltar: 924);
+     proximo/anterior: HILLZONE -> KABOOM -> HILLZONE -> ADITUP_1 (a troca leva alguns segundos: leitura do arquivo pelo DOS); ESC sai e o DOS responde.
+     Motor intacto: escritas FM == modelo Python nos 7 arquivos (KABOOM 1324, HILLZONE 5399, 8LAME 3238, ADITUP_1 2887, PEVIL 2021, SUBWAVE 2853, TEMP2K 3549); 16 execucoes seguidas
+     de BIG58 (ESC/Ctrl-C): 16 com "DOS vivo", nenhuma com erro.
+     JITTER dos ticks (mesma bancada, depois de 4 s, tela de texto em 80 colunas, que e o padrao do DOS no openMSX agora): RADPLAY 0.3: HILLZONE mediana 26,1 / p95 48,7 / max 67,1 ms,
+     38 intervalos > 40 ms; KABOOM 31,1 / 48,7 / 50,6, 34. RADPLAY 0.2 (R01): HILLZONE 22,9 / 49,3 / 65,9, 66; KABOOM 30,6 / 48,7 / 50,6, 50. Motor sem tela (-DNO_UI_UPDATE): 17,0 / 33,5 / 67,1;
+     17,0 / 33,4 / 33,4. Ou seja: 50 ticks/s sempre, o ajuste NAO piorou o ritmo, mas em 80 colunas (as duas versoes) o ritmo oscila mais que o motor sozinho (p95 ~49 ms contra 33,5).
+   NAO verificado: tela de 32 colunas (SCREEN 1; o DOS do openMSX subiu em 80 colunas e o MODE 32 nao existe - o layout foi calculado para 32 e a ajuda cabe em 31 colunas, mas nao foi visto);
+     hardware real; o aspecto de DDh/FAh/57h na fonte do MSX real; pasta com mais de 32 arquivos .RAD (so os 32 primeiros entram na lista); caminho com pasta/unidade na linha de comando
+     (a lista usa a pasta do argumento; so o caso sem pasta foi testado).
+   Ao gravar no HD do usuario: o RADPLAY.COM la ainda e o 0.2 (10927 B) - so troco com ordem.
+
+
+BLOCO DE AJUSTES NO RADPLAY.COM (CLI) - 2o pedido. STATUS: REGISTRADOS (#41, #42), NADA EXECUTADO; aguardam "processar".
+
+#41 CARACTERES DAS LINHAS. "A linha #1 acima dos instrumentos e o character C3h, a linha #2 abaixo dos instrumentos e o character C0h."
+    SUBSTITUI o byte 57h do #36: a linha ACIMA das barras (linha 10) passa a ser feita do byte C3h repetido na largura da tela, e a linha ABAIXO (linha 16) do byte C0h.
+    As posicoes das linhas e o resto do leiaute nao mudam. SUPOSICAO: os dois codigos sao gravados como estao na tabela de nomes (como foi com o 57h); como ficam na tela depende
+    da fonte do MSX do usuario - o usuario confirma ao ver (nao verifiquei qual glifo cada codigo tem).
+
+#42 PREENCHIMENTO. "Caracter de preenchimento: character FEh."
+    SUBSTITUI o byte DDh do #37: a parte CHEIA das barras passa a ser o byte FEh. O caractere de FUNDO (FAh) nao foi citado e fica como esta. Largura, colunas e rotulos das barras nao mudam.
+
+
+BLOCO #41/#42 PROCESSADO (usuario: "Processar"). RADPLAY.COM = 12608 B; a versao anterior (com 57h/DDh, a "0.3" do bloco #36-#40) ficou em build\RADPLAY.R02 (e o 0.2 em RADPLAY.R01).
+   #41 linha acima das barras = byte C3h, linha abaixo = byte C0h (src\ui.c: CH_LINE_TOP / CH_LINE_BOT; linhas 10 e 16). FEITO.
+   #42 preenchimento das barras = byte FEh (CH_FULL); fundo FAh igual. FEITO.
+   MEDIDO no openMSX: lendo a tabela de nomes da VRAM com o programa rodando, em 80 e em 40 colunas: linha 10 = C3 em todas as colunas, linha 16 = C0 em todas, barras = FE (cheio) e FA (vazio);
+     escritas FM == modelo Python em KABOOM e HILLZONE (so a tela mudou). VISTO no screenshot (fonte padrao do openMSX): as duas linhas saem como tracos horizontais e o FE como uma barrinha vertical;
+     como ficam na fonte do MSX real do usuario NAO foi visto. Dados terminam em 7A47h. O HD do usuario continua com o RADPLAY 0.2 (so troco com ordem).
+
+
+#43 SEPARADOR " : " NA LINHA DE TECLAS. "adicionar ' : ' entre tecla e funcao." STATUS: REGISTRADO, NADA EXECUTADO; aguarda "processar".
+    SUPOSICAO: vale para o RADPLAY.COM (a linha 18 da tela e a linha "Keys :" da ajuda de linha de comando); o RADGFX 0.1 (rodape de botoes) nao muda.
+    Linha 18 de "SPACE pause <-/-> file ESC quit" (31 col.) para "SPACE : pause  <-/-> : file  ESC : quit" (com 1 espaco entre os grupos: 37 col.).
+    Em 40 e 80 colunas cabe; em 32 colunas (SCREEN 1) CORTA em "...<-/-> : fi" - para caber em 32 haveria que tirar os espacos ao redor do ":" ("SPACE:pause") ou encurtar as palavras.
+    A ajuda do programa: "Keys : SPACE : pause, <- -> : previous/next file, ESC : quit".
+
+
+#43 PROCESSADO. src\ui.c: linha 18 = "SPACE : pause  <-/-> : file  ESC : quit"; src\main.c: ajuda "Keys : SPACE : pause, <- -> : previous/next file, ESC : quit". RADPLAY.COM recompilado;
+    a versao anterior (com C3h/C0h/FEh, sem o " : ") ficou em build\RADPLAY.R03. MEDIDO: dump de texto do openMSX em 80 colunas mostra a linha 18 com os separadores. NAO visto: 32 colunas (corta).
+    O HD do usuario continua com o RADPLAY 0.2.
+
+
+RADPLAY GRAVADO NO HD PADRAO (usuario: "Gravar no HD"). EXECUTADO. Imagem conferida livre antes; so o RADPLAY.COM de \RADPLAY foi substituido (0.2, 10927 B -> versao atual com #36-#43, 12622 B); os .RAD e o RADGFX.* ficaram como estavam. O 0.2 continua em build\RADPLAY.R01 (nao esta no HD).
+
+
+BLOCO DE AJUSTES NO RADGFX (-> versao 0.2) - pedidos do usuario. STATUS: REGISTRADOS (#44 a #51), NADA EXECUTADO; aguardam "processar".
+Regras: a release R01_0.1 fica CONGELADA; o trabalho nasce em src\core\... e so vira RELEASES\R02_0.2 quando o usuario pedir; "release da versao" = 0.2 (esta versao em desenvolvimento).
+
+PLAYER
+#44 (1.1) TEXTO "MSX2/MSX2+/TurboR": no visor do LOGO, canto SUPERIOR DIREITO, em MAGENTA. SUPOSICAO: a paleta nao tem magenta puro (o indice 11 e rosa (7,1,4), antes dos pads); redefino o indice 11
+    como magenta (7,0,7) - 10 e 11 nao sao usados na tela do RADGFX. Texto no fundo estatico (make_ui_player.py): x ~ 353, y ~ 10 (17 glifos de 6 px, termina junto a borda do visor).
+#45 (1.2) VERSAO: onde a tela mostra "v1.1" (subtitulo do logo no PLAYER e no LOADER) passa a mostrar o numero da release do programa = "v0.2"; o titulo do LOADER "RADGFX V0.1" e a ajuda do
+    programa ("RADGFX 0.1") tambem viram 0.2. SUPOSICAO/AVISO: esse "v1.1" hoje e o formato RAD v1.1; depois da troca a linha le "Reality Adlib Tracker v0.2" - se a ideia for outra frase
+    (ex. "RADGFX v0.2"), o usuario diz.
+#46 (1.3) BARRAS DO PAINEL: desligar as barras cinzas horizontais do painel do instrumento; ficam so os valores numericos (e ON!/Off). SUPOSICAO: "barras dos instrumentos" = as barras do painel
+    (nao o VU de 9 canais, que continua). Sai tambem o codigo das barras (HMMV) do ui.c.
+#47 (1.4) TEXTO: "OPL4 FM" -> "Moonsound OPL4 card" no subtitulo do logo (PLAYER e, onde houver, LOADER): "Reality Adlib Tracker v0.2  -  Moonsound OPL4 card" (49 glifos, termina em x ~ 346 e nao
+    encosta no texto magenta do #44, que fica mais acima).
+#48 (1.5 e 1.6) TECLAS DO RODAPE DO PLAYER: F2 PAUSE e F5 MUTE hoje nao fazem nada (so desenhados) - passam a funcionar; F1 HELP tambem.
+    - F2 PAUSE: igual ao SPACE do RADPLAY: para os ticks e faz key-off nos 9 canais; ao voltar, timer novo (a musica continua). Aviso "PAUSED" no visor do logo (amarelo, abaixo do texto magenta).
+    - F5 MUTE: a musica CONTINUA andando (ordem/linha/VU) mas o chip fica MUDO: no driver FM (opl.c) o bit de key-on (registradores B0h-B8h) e filtrado enquanto mudo e os canais recebem key-off; ao
+      desligar o mudo, notas em andamento continuam mudas ate a proxima nota. Aviso "MUTED" no visor. F5 so vale SEM a tecla SHIFT (SHIFT+F5 e o F10 = LOADER).
+    - F1 HELP: SUPOSICAO minha (o pedido nao diz o que e): F1 troca o painel do instrumento por um texto de ajuda (teclas do PLAYER e do LOADER), sem recarregar nada do disco; F1 de novo (ou ESC) volta
+      ao painel - os rotulos sao redesenhados por codigo. Enquanto a ajuda esta aberta o VU e a linha de status seguem vivos. (Alternativa possivel: nao fazer nada com o F1 - diga.)
+    - F3/F4/F10/TAB/ESC ja funcionam como antes.
+LOADER
+#49 (2.1) TEXTO "created by OldBitsBR" abaixo do LOGO (painel do logo, depois do subtitulo; cinza). SUPOSICAO: escrito "Created by OldBitsBR" (C maiusculo, como no RADPLAY); o usuario diz se quer minusculo.
+#50 (2.2) UNIDADES: a linha DRIVE passa a mostrar TODAS as unidades disponiveis como no OPL4 Sampler: "[A:] B: C: ..." (a atual entre colchetes, as outras com espaco). Deteccao = a do sampler (fl_probe):
+    para cada letra A..H um _FFIRST em "X:" com atributo 10h; vale se o erro for 0 ou D7h (raiz vazia). Lida UMA vez ao abrir o LOADER (8 chamadas de DOS, uma por passada, para nao travar a musica).
+    A letra A-H continua trocando de unidade; a lista de unidades e redesenhada ao trocar.
+#51 VERSAO DO PROGRAMA: strings "0.1" -> "0.2" em main.c (ajuda), titulo do LOADER (fundo) e LEIAME; a pasta RELEASES\R02_0.2 so e criada com ordem.
+    MEDIR AO PROCESSAR: o codigo novo (ajuda do F1, filtro do mudo, deteccao das unidades) cabe abaixo de 8000h / na area HIGH (hoje: dados ate 7C9Ah, HIGH 3323 de 4096 bytes); regressao do motor
+    (escritas FM == modelo), jitter com as teclas e 16 execucoes seguidas.
+
+
+BLOCO RADGFX #44 a #51 PROCESSADO (usuario: "Processar"). RADGFX 0.2 EM DESENVOLVIMENTO: build\RADGFX.COM 16696 B, RADGFX.HI 3991 B (C000h..CF96h: restam 105 B dos 4096), RADGFX.UI 29990 B.
+   A release R01_0.1 continua CONGELADA e o HD do usuario continua com a 0.1; a pasta RELEASES\R02_0.2 so nasce com ordem (#51).
+   #44 texto "MSX2/MSX2+/TurboR" em MAGENTA no canto superior direito do visor do logo (fundo estatico; indice 11 da paleta = magenta (7,0,7)). FEITO, visto no screenshot.
+   #45 versao: "v0.2" no subtitulo do PLAYER e do LOADER, "RADGFX V0.2" no titulo do LOADER, "RADGFX 0.2" na ajuda do programa. FEITO. (O LEIAME da release nova sai com a R02.)
+   #46 barras do painel desligadas: so os numeros (e ON!/Off); o VU continua; saiu o codigo das barras (HMMV) do ui.c. FEITO.
+   #47 subtitulo: "Reality Adlib Tracker v0.2  -  Moonsound OPL4 card". FEITO.
+   #48 teclas: F2 PAUSE (para os ticks, key-off nos 9 canais, "PAUSED" amarelo no visor); F5 MUTE (opl.c: opl_muted filtra o bit de key-on de B0h-B8h e faz key-off; "MUTED" no visor; F5 so SEM SHIFT);
+       F1 HELP (troca as linhas do painel por uma lista de teclas do PLAYER e do LOADER; F1 de novo volta e redesenha os rotulos por codigo, sem ler disco; uma musica nova fecha a ajuda). FEITO.
+       Notas: com o mudo ligado a musica continua andando e o VU tambem; ao desligar, notas em andamento so voltam na proxima nota ou no proximo slide/vibrato (que reescreve o key-on).
+   #49 "Created by OldBitsBR" abaixo do logo do LOADER (C maiusculo, como no RADPLAY). FEITO.
+   #50 unidades: linha DRIVE mostra as unidades A-H que respondem ("[A:] B: C:...", a atual entre colchetes) pela mesma sonda do OPL4 Sampler (_FFIRST em "X:" com atributo 10h; vale erro 0 ou D7h); a sonda roda
+       UMA vez na partida (loader_init). FEITO; no HD de teste do openMSX so a unidade A: respondeu, entao so "[A:]" apareceu - a lista com varias unidades NAO foi vista.
+   #51 versao do programa: strings 0.2 acima. FEITO (release R02_0.2 so com ordem).
+   ACHADO (corrigido): o MSX poe o TEXTO da tecla de funcao no buffer de teclado (F5 = "run"+RET ...); o LOADER lia isso como teclas (subiu uma pasta e saiu). main.c agora, quando uma tecla F (F1-F5, F10) esta
+       apertada ou ate ~0,2 s depois, esvazia o buffer e ignora; tambem ignora teclas por ~0,3 s depois de trocar de tela (um ESC mantido repetia no PLAYER e saia do programa). Detecao das teclas F pela matriz.
+   MEDIDO no openMSX (CIEL + ram1mb + moonsound + Nextor, copia do HD): por screenshot: PLAYER com o texto magenta, v0.2, "Moonsound OPL4 card" e so numeros no painel; ajuda aberta e fechada (rotulos de volta);
+     LOADER com "Created by OldBitsBR". F2: 0 escritas FM em 2 s pausado, 801 depois de voltar. F5: key-ons (B0-B8 com bit 5) 159 em 3 s tocando, 0 em 4 s mudo (com 1711 outras escritas FM = a musica anda), 169 depois de
+     desligar. SHIFT+F5 (F10) abre o LOADER sem ligar o mudo (201 key-ons em 4 s depois de voltar). Motor intacto: escritas FM == modelo Python ate o ESC nos 7 arquivos (KABOOM 1842, HILLZONE 7203, 8LAME 4578, ADITUP_1 3401,
+     PEVIL 3297, SUBWAVE 3567, TEMP2K 5272); roteiro do LOADER (navegar, tocar, TAB, trocar de musica, sair) igual ao da 0.1; 16 execucoes seguidas de BIG58 (ESC/Ctrl-C): 16 com "DOS vivo", 0 sem resposta.
+     JITTER dos ticks (HILLZONE): PLAYER estavel 50,0/s, mediana 17,0, p95 33,5, max 67,1 ms (6 > 40 ms em 3 s); LOADER aberto e navegando 49,9/s, p95 49,3, max 67,2, 27 > 40 ms; PLAYER de volta 50,0/s, p95 33,5, max 50,6.
+   ARMADILHA DE MEDICAO: o breakpoint em play_tick tambem dispara quando o KERNEL do DOS (paginado na pagina 0 durante chamadas, como as do LOADER) executa no mesmo endereco: inflou a contagem (420 ticks em 7,7 s);
+     o jit_loader.tcl agora so conta quando os 2 primeiros bytes do endereco sao os do programa (peek). As medidas do jitter do LOADER na 0.1 (#33) usaram o breakpoint antigo: os ticks/s la podem ter sido
+     inflados por esse mesmo efeito; p95 e max parecem os mesmos (49,9/67,1 antes, 49,3/67,2 agora).
+   MEMORIA: dados abaixo de 8000h terminam em 7F25h (folga 219 B, era 870 B) e a area HIGH tem 105 B livres: o proximo acrescimo de codigo exige reduzir BUFSIZE (12288) ou mover mais modulos para HIGH.
+   NAO verificado: lista de varias unidades (so A: respondeu); hardware real; a cor "magenta" na tela do MSX real; DDh etc. nao se aplicam aqui; F1 com a musica trocada pelo LOADER enquanto a ajuda estava aberta
+     (so o caminho de codigo, nao visto); o RADPLAY (CLI) tem o mesmo problema das teclas F (o texto vira teclas: SPACE etc.) - nao mexi.
+
+
+RADGFX 0.2 GRAVADO NO HD PADRAO (usuario: "Gravar no HD"). EXECUTADO. Imagem conferida livre antes; em \RADPLAY so foram substituidos RADGFX.COM (16696 B), RADGFX.HI (3991 B) e RADGFX.UI (29990 B) (a 0.1 estava la); os .RAD e o RADPLAY.COM ficaram como estavam. A release R01_0.1 continua congelada; R02_0.2 so com ordem.
+
+
+#52 RELEASE 0.2 (usuario: "sim" a criar a R02). EXECUTADO. RELEASES\R02_0.2: RADGFX.COM/.HI/.UI (hashes = build\ = os gravados no HD), LEIAME.TXT (novidades #44-#51, uso, limites, medidas), LICENSE_MSXGL.md, MODULOS\ (3 capturas do openMSX: PLAYER, ajuda do F1, LOADER) e FONTES_0.2.zip. Pasta CONGELADA; a R01_0.1 segue intacta; a proxima (R03_0.3) so com ordem.
+
+
+BLOCO DE AJUSTES NO RADGFX (-> versao 0.3) - pedidos do usuario (a numeracao dele pula 5 e 6; aqui #53 a #60 = itens 1, 2, 3, 4, 7, 8, 9, 10). STATUS: REGISTRADOS, NADA EXECUTADO;
+aguardam "processar". A R02_0.2 fica CONGELADA; o HD do usuario tem a 0.2; a R03_0.3 so com ordem.
+
+#53 (item 1) CREDITO NO VISOR DO LOGO: linha "Created by Nivardo OldBitsBR" no visor do logo, ABAIXO do texto magenta "MSX2/MSX2+/TurboR", em CINZA CLARO (indice 4 da paleta, o cinza dos textos).
+    SUPOSICOES: (a) o pedido escreve "created by Nivardo OlDBitsBR"; uso "Created by Nivardo OldBitsBR" (C maiusculo e "Old", como no RADPLAY) - o usuario diz se era para ser literal;
+    (b) 28 glifos = 168 px nao cabem na largura do texto magenta (102 px): a linha fica ALINHADA A DIREITA (x ~ 287 a 455, y ~ 19), livre do logo grande (termina em x ~ 214);
+    (c) os avisos PAUSED/MUTED descem de y = 24 para y ~ 28 para nao ficarem em cima. Entra no fundo estatico (make_ui_player.py).
+
+#54 (item 2) PAUSA AO ABRIR O LOADER: ao ir para o LOADER (TAB/F10) a musica entra em PAUSA e ao voltar (ESC/TAB) ela continua de onde parou; "sem congelar a nota em reproducao".
+    SUPOSICAO (o pedido e ambiguo): pausa = parar os ticks e fazer KEY-OFF nos canais (como o F2): a nota que soa entra na fase de RELEASE do proprio instrumento e se apaga naturalmente, em vez de ficar
+    "presa" soando (congelada) ou ser cortada seca (opl_reset). Ao voltar, a musica segue dali e as notas longas so voltam na proxima nota. Muda o comportamento da 0.1/0.2 (a musica continuava tocando no LOADER);
+    de bonus some a oscilacao do ritmo medida com o LOADER aberto. Se escolher outra musica, ela toca normal.
+
+#55 (item 3) MODO DE REPRODUCAO no LOADER: Sequential / Shuffle / Nenhum (toca uma unica musica) para tocar automaticamente os .RAD da pasta; com Sequential ou Shuffle o LOOP do PLAYER fica DESLIGADO.
+    PROPOSTA: tecla M no LOADER alterna NENHUM -> SEQ -> SHUF (mostrado numa linha do LOADER e como "SEQ"/"SHUF" no visor do PLAYER). Fim da musica = a ordem completou 1 volta (o motor ja conta
+    pl_loops): em SEQ vai para o proximo arquivo .RAD da lista do LOADER (volta ao 1o no fim), em SHUF sorteia outro (nao repete o mesmo em seguida; semente = JIFFY); em NENHUM a musica repete como hoje.
+    SUPOSICOES: a lista de reproducao = a lista da pasta que o LOADER mostra (so arquivos que carregam; v2.1 e invalidos sao pulados); modo padrao NENHUM; o modo vale ate sair do programa.
+    CUSTO: codigo novo no LOADER e no laco principal. A folga abaixo de 8000h e de 219 B: ao processar, baixar o buffer da TPA (hoje 12288; so afeta /T) para ~8192 para abrir ~4 KB.
+
+#56 (item 4) FLUIDEZ DA LISTA DO LOADER (comparada ao MSXSAMP4): hoje o LOADER desenha UMA operacao pequena por passada (uma linha = 5 operacoes, ~85 ms por movimento de selecao) para nao atrasar a musica, e le o
+    cabecalho do arquivo selecionado a cada movimento (3 chamadas de DOS) e uma entrada de pasta por passada.
+    PROPOSTA: (1) como a musica fica em PAUSA no LOADER (#54), ele usa um ORCAMENTO MAIOR por passada (varias operacoes, ate ~10 ms) - a linha antiga e a nova redesenham em 1-2 quadros; (2) o cabecalho so e lido
+    depois que a selecao fica parada (~0,15 s), assim segurar a seta nao trava; (3) a pasta e lida varias entradas por passada. MEDIR ao processar: quadros entre a tecla e a tela atualizada (antes x depois).
+    NAO medi o MSXSAMP4 para comparar; a referencia de fluidez e a sensacao do usuario.
+
+#57 (item 7) PERGUNTA: "VUs sao lentos ou e a velocidade normal dos canais?" RESPOSTA (fonte lida em rad_play.c, nao medi o tempo na tela): o VU do RADGFX NAO e nivel de audio (o OPL nao tem registrador de nivel):
+    e a ATIVIDADE do canal: a nota-on poe o valor = volume do canal (ate 64) e ele cai 1 passo a cada 2 ticks (a 50 Hz: 64 passos = 128 ticks = 2,56 s do topo ao zero), independente do release do instrumento; a subida
+    e desenhada no maximo 6 segmentos por passada (13 segmentos em ~3 quadros, ~50 ms). Ou seja: a queda e LENTA por projeto (e mais lenta que o decay real de instrumentos curtos como percussao).
+    PROPOSTA (se quiser mais vivo): cair 1 passo POR TICK (1,3 s) ou seguir a taxa de decay/release do instrumento do canal; subida imediata (sem o limite de 6 segmentos). Escolher ao processar.
+
+#58 (item 8) MOVER O VU DOS CANAIS para o VISOR DE INSTRUMENTOS: 2 colunas de barras HORIZONTAIS (como no RADPLAY: canais 1-5 e 6-9; o pedido diz "4 barras" - com 9 canais ficam 5 + 4), dentro de um VISOR NOVO (moldura) no painel.
+#59 (item 9) DADOS DE INSTRUMENTO E CANAL EM 2 COLUNAS: a lista "n iNN" (canal e instrumento) acompanha as barras em 2 colunas dentro do novo visor (e o painel de parametros dos 2 operadores continua em 2 colunas).
+    CONFLITO DE ESPACO (medido na tela): o painel atual (14 linhas por coluna, 8 px cada + titulo) ocupa os 132 px de altura inteiros; nao sobra lugar para o visor novo SEM mudar o desenho.
+    PROPOSTA: os 2 operadores ficam mais estreitos (rotulo 80 px + valor 20 px = ~110 px por coluna, ja sem barras desde a 0.2) e o visor novo ocupa a direita do painel (~165 px de largura, 5 linhas de barras
+    com "n iNN" + barra de 8-9 celulas). PRECISA DE CONCEPT: ao processar eu gero PRIMEIRO uma imagem (CONCEPT\) e so codifico #58/#59/#60 depois da aprovacao, como foi feito com os concepts v1.
+#60 (item 10) VISOR DO VU DE LINHA L/R: no visor pequeno onde ficavam as barras dos canais (canto superior direito) entram 2 barras verticais de VU de saida, coluna "L" e coluna "R", com as letras "L" e "R" embaixo.
+    AVISO/SUPOSICAO: o OPL FM em modo OPL2 e MONO (RAD v1.1 nao tem panoramica), logo L = R; e nao ha nivel de audio para ler: a barra e DERIVADA da atividade dos canais (por exemplo, o maximo/soma limitada
+    das atividades), nao e o sinal real. Altura: ~11 segmentos de 4 px + a linha das letras cabem nos 54 px do visor. Entra junto do concept de #58/#59.
+
+ORDEM SUGERIDA AO PROCESSAR: (1) memoria (buffer da TPA); (2) #53, #54, #56, #55 (sem mudar o desenho); (3) concept de #58-#60 e, aprovado, a implementacao; medir: motor (escritas FM == modelo), jitter, 16 execucoes, quadros da lista.
+
+
+CORRECAO DOS #58 e #59 (usuario: "Falta espaco no painel: eu sugeri colocar em 2 colunas para cada painel"). A proposta anterior (estreitar os operadores e por o visor na direita) FOI TROCADA pela do usuario:
+    CADA painel de operador (OP 1 e OP 2) passa a ter 2 COLUNAS de 7 linhas (em vez de 1 coluna de 14), o que reduz a altura dos parametros de ~112 px para ~56 px e abre espaco EMBAIXO para o visor novo.
+    Leiaute proposto (a confirmar no concept, que continua sendo o 1o passo ao processar):
+      - parte de cima (y ~ 64..130): 4 colunas de ~124 px: OP 1 = [Tremolo Vibrato Sustaining ScaleRate Multiplier ScaleLevel Volume] + [Attack Decay Sustain Release WaveType Feedback Algorithm];
+        OP 2 = as mesmas 7 + 7 (nas duas ultimas linhas da 4a coluna: Channel e Note/Fx). Cada coluna = rotulo (ate 10 letras, 60 px) + valor de 3 digitos (18 px) = ~80 px: cabe.
+      - parte de baixo (y ~ 134..194): o VISOR NOVO (moldura) com os canais em 2 COLUNAS: canais 1-5 e 6-9 (5 + 4; o pedido fala "4 barras", mas ha 9 canais), cada linha "n iNN" + barra horizontal;
+        5 linhas de 8-9 px cabem nos ~60 px.
+    Titulos "Instrument [nn]: OP 1" e "CH n / FM" continuam no alto de cada operador. Nada mais muda em #58-#60 (o VU L/R continua no visor pequeno do canto, #60).
+
+
+BLOCO RADGFX #53 a #60 PROCESSADO (usuario: "Processar"). RADGFX 0.3 EM DESENVOLVIMENTO em build\ (RADGFX.COM 17694 B, RADGFX.HI 4064 B = 32 B livres dos 4096, RADGFX.UI 30888 B). R02_0.2 CONGELADA; o HD tem a 0.2.
+   MEMORIA (1o passo): BUFSIZE do buffer da TPA 12288 -> 8192 (so /T e maquina sem mapper; a ajuda diz "8 KB max"): dados abaixo de 8000h terminam em 7312h (folga ~3,3 KB, era 219 B).
+   #53 FEITO: "Created by Nivardo OldBitsBR" (C maiusculo, "Old", como no RADPLAY) em cinza claro, alinhada a direita (x 287..455, y 19) abaixo do texto magenta; PAUSED/MUTED desceram para y = 28. Visto no screenshot.
+   #54 FEITO: TAB/F10 pausa a musica (key-off: as notas morrem pelo release do instrumento) e ESC/TAB volta continuando; se o usuario ja tinha pausado com F2 continua pausada. MEDIDO: tocando 810 escritas FM / 70 key-ons em 2 s;
+       no LOADER 0 escritas e 0 key-ons em 3 s; de volta 1626 escritas / 122 key-ons em 3 s. De bonus os ticks nao oscilam mais no LOADER (nao ha ticks).
+   #55 FEITO: tecla M no LOADER alterna NONE -> SEQ -> SHUF ("PLAY: xxxx" na barra de titulo do LOADER; "SEQ"/"SHUF" no visor do logo do PLAYER, x 287 y 28). Fim da musica = pl_loops > 0: em SEQ/SHUF vai para a proxima
+       da lista do LOADER (arquivos que nao sao pasta nem marcados como ruins; ate 6 tentativas se nao carregar), SEQ em ordem com volta ao 1o, SHUF sorteia outro (LCG + JIFFY), nunca o mesmo duas vezes. MEDIDO: com ELOU (84 s)
+       tocando e o modo definido, ao fim a tela mostrou HILLZONE.RAD (proximo da lista) tanto em SEQ quanto em SHUF (so 1 amostra de sorteio: aleatoriedade NAO demonstrada). Em NONE a musica repete como antes.
+       SUPOSICOES: a playlist e a lista da pasta que o LOADER mostra (se o usuario navegar para outra pasta sem tocar, vale a nova pasta); o modo vale ate sair; v2.1/invalidos nao marcados podem ser tentados e pulados.
+   #56 FEITO: (1) com a musica pausada o LOADER desenha ate 8 operacoes por passada (antes 1); (2) o cabecalho do arquivo so e lido ~0,1 s depois que a selecao para; (3) a pasta e lida varias entradas por passada (mesmo orcamento).
+       MEDIDO (openMSX, tempo emulado entre a seta e a barra da selecao pintada na VRAM): release 0.2 = 135, 140, 100 ms; 0.3 = 60, 55, 50 ms (inclui ~1-2 quadros de varredura do teclado). NAO medi a linha inteira (nome, tipo, tamanho)
+       nem o painel de informacoes, so a barra; nao medi o MSXSAMP4 para comparar.
+   #57 FEITO (escolha minha, a decidir se a preferencia for outra): o VU cai 1 passo POR TICK (64 passos = 1,3 s a 50 Hz; era 2,6 s) e sobe de uma vez (ate 13 segmentos por passada, era 6); so a variavel de atividade do VU mudou no motor
+       (rad_play.c do RADGFX; o RADPLAY nao mudou). Resposta a pergunta "VUs lentos?": ver o registro anterior (#57): era lento por projeto.
+   #58, #59, #60 -> CONCEPT GERADO, AGUARDA APROVACAO (nada codificado): CONCEPT\PLAYER_concept_v2_visores.png (+ _1x). Mostra: painel de cada operador em 2 colunas de 7 linhas (4 colunas no total); VISOR NOVO "CHANNELS" embaixo com os
+       canais em 2 colunas (1-5 e 6-9), "n iNN" + barra horizontal de 24 segmentos (verde/amarelo/vermelho); visor pequeno do canto com 2 barras verticais "L" e "R" (11 segmentos) com as letras embaixo (L = R: OPL2 e mono, e a barra e
+       derivada da atividade dos canais, nao do sinal). O concept e so desenho: dados de exemplo.
+   MEDIDO nesta etapa: escritas FM == modelo Python ate o ESC nos arquivos testados (KABOOM 1810, 8LAME 4524, ADITUP_1 3401, PEVIL 3297, SUBWAVE 3541, TEMP2K 5232; HILLZONE sem diferenca apontada); F2/F5: 0 escritas pausado,
+       0 key-ons mudo (1691 outras escritas), 164/168 key-ons tocando/desmudado; 16 execucoes seguidas de BIG58: 16 com DOS vivo; jitter do PLAYER (HILLZONE): 50,0/s, mediana 17,0, p95 33,5, max 67,2; de volta do LOADER 49,8/s, p95 33,5.
+   NAO verificado: hardware real; aleatoriedade do shuffle; fluidez do MSXSAMP4 x RADGFX por comparacao direta; M no teclado real (so matriz do openMSX); a lista de varias unidades (so A:).
+   MEMORIA PARA #58-#60: a area HIGH tem so 32 B livres (ui.c e rad_engine.c la); o codigo novo do PLAYER (visores) vai exigir mover o loader.c para HIGH ou subir o limite de 4 KB (pilha ~2,8 KB livre ate D806h) - decidir ao implementar.
+
+BLOCO RADGFX #58 a #60 PROCESSADO (visores aprovados em CONCEPT\PLAYER_concept_v2_visores.png)
+ #58 VU dos canais movido para o novo VISOR "CHANNELS" no painel: 9 barras horizontais de 24 segmentos (5 + 4 em 2 colunas), numero do canal e "iNN" (instrumento) em cada linha.
+ #59 Cada operador em 2 colunas de 7 linhas (4 colunas no total); VISOR dos canais abaixo. Ajuda (F1) reescrita em 4 colunas dentro da area menor.
+ #60 Visor pequeno no canto: VU de linha L/R (11 segmentos) com "L" e "R" embaixo. L = R: o FM do OPL4 (modo OPL2) e mono e nao tem registrador de nivel;
+     o nivel mostrado e a maior atividade entre os canais (nao e o audio real).
+ Build (RADGFX, 326 s): RADGFX.COM 18753 B; RADGFX.HI 3639 B (so ui.c na area HIGH, limite 4096); dados terminam em 7740h (< 8000h).
+ rad_engine saiu da area HIGH para dar lugar ao ui.c maior.
+ MEDIDO: regressao do motor no openMSX com HILLZONE: as 8431 escritas FM ate o ESC sao IGUAIS ao modelo Python (a 1a diferenca e o opl_reset do ESC, esperado).
+ SO VISTO (screenshots v03vis_*.png): layout e barras corretos; ao trocar de canal os valores do OP 2 levam alguns quadros para reaparecer (2 comparados por passada);
+   com a selecao automatica trocando de canal a toda nota, os valores podem ficar atrasados.
+ NAO FEITO: teste de vazamento 16x, jitter, MSX real, outras musicas. R03_0.3 e gravar no HD so quando o usuario pedir.
+ RADGFX 0.3 GRAVADO NO HD (\RADPLAY: RADGFX.COM 18753, .HI 3639, .UI 35712; nada mais tocado).
+ MEDIDO (openMSX, copia do HD): vazamento 16 execucoes seguidas (8 ESC + 8 Ctrl-C) com HILLZONE: todas terminaram e o DOS ficou vivo (out\leak03.txt; get_screen nao
+   funciona em SCREEN 7, entao nao foi lida a linha de memoria da mapper: so "executa de novo e o DOS responde").
+ MEDIDO jitter do play_tick (HILLZONE, 1003 ticks): intervalo mediana 28,6 ms, p95 33,5 ms (igual ao da versao anterior), max 67,1 ms.
+
+#61 (PENDENTE, aguarda "processar") LOADER: adicionar a tecla "M Play mode" na linha de botoes do rodape (hoje so aparece na ajuda F1).
+    Fundo: make_ui_player.py (pagina 1); a linha tem pouco espaco (Q Quit termina perto de x 330 de 512: cabe ~"M Mode").
+
+#62 (PENDENTE, aguarda "processar") PLAYER: subir os botoes do rodape em 2 px (make_ui_player.py, pagina 0: bevel y 199..210 -> 197..208, textos y 201 -> 199).
+    Obs.: o painel termina em y 195, entao o botao fica a 1 px do contorno do painel (era 3 px).
+#62 (corrigido pelo usuario: 1 px, nao 2) subir os botoes do rodape do PLAYER em 1 px: bevel y 199..210 -> 198..209, textos y 201 -> 200 (folga do painel: 2 px).
+
+#63 (PENDENTE, aguarda "processar") PLAYER: centralizar o numero "1"/"2" dentro da caixa branca dos titulos dos operadores (make_ui_player.py: caixa 13x9 em (x0,66), numero hoje em (x0+3,66),
+    encostado embaixo/esquerda na captura do usuario). Medir os pixels reais do glifo na fonte 6x8 e calcular o deslocamento; conferir no preview e no openMSX.
+
+#64 (PENDENTE, aguarda "processar") PLAYER: F3 "CH-" e F4 "CH+" viram F3 "PREVIOUS" e F4 "NEXT" (musica anterior / proxima da lista do LOADER).
+    Sem modo de reproducao selecionado (pmode 0 = nenhum) as duas teclas ficam DESABILITADAS: sem efeito e botoes desenhados apagados (cinza escuro).
+    SUPOSICOES (marcadas, corrigir se erradas):
+     a) com SEQ: anterior/proxima na ordem da lista; com SHUF: "proxima" sorteia (loader_pick) e "anterior" volta a musica tocada antes (precisa guardar a anterior).
+     b) a escolha manual do canal para o painel (antigo F3/F4) deixa de existir: o painel segue so o canal que acabou de tocar (autosel). Se quiser manter, outras teclas (ex. setas) -- decidir.
+     c) texto "F3 PREVIOUS" (11 letras = 66 px) nao cabe nos botoes de 60 px: os 7 botoes do rodape precisam ser redistribuidos (larguras variaveis) em make_ui_player.py.
+     d) ajuda F1 e LEIAME passam a citar "F3/4 prev/next" em vez de "F3/4 channel".
+#64 b) CONFIRMADA pelo usuario: a escolha manual de canal NAO sera mantida; o painel segue so o canal que acabou de tocar (autosel fixo; remover keys() de F3/F4 do ui.c).
+
+#65 (PENDENTE, aguarda "processar") PLAYER: o nome do arquivo .RAD (campo em x 12..84, y 51, hoje verde sobre preto) passa a ter fundo BRANCO e letra PRETA.
+    ui.c ui_song: gfx_text(12,51,name,fg=0 (preto),bg=5 (branco)). A faixa de fundo tem de cobrir os 12 caracteres (72 px) mesmo com nome curto (ja preenchido com espacos).
+    SUPOSICAO: so o nome (12 caracteres), nao a linha toda; o campo vizinho "ORD" comeca em x 90, ha 6 px de folga.
+#65 (REVISADO pelo usuario) a LINHA INTEIRA de status (y 49..60, x 8..459) fica com fundo BRANCO; nome do arquivo em PRETO; rotulos ORD, PAT, LINE, SPD em AZUL ESCURO; valores em VERMELHO.
+    Implementacao: make_ui_player.py preenche a faixa de branco (indice 5) e desenha os rotulos com BLD (indice 8, azul escuro 0,2,4); ui.c troca o fundo (bg) de todos os gfx_text da linha
+    de 0 para 5 e a cor dos valores de verde (13) para vermelho (14, 5,0,0); nome fg 0 (preto).
+    SUPOSICOES: (1) os outros textos da mesma linha tambem seguem a regra: "/" e total de ORD, taxa "50.0Hz" e "MAP n SEG" em vermelho (sao valores); "F1 for help" (hoje azul claro) vira azul escuro
+    para ler sobre o branco. (2) o vermelho da paleta (14) e escuro (5,0,0): confirmar no preview se tem contraste; senao propor um vermelho mais vivo.
+
+#66 (PENDENTE, aguarda "processar") PLAYER: mover o texto "F1 for help" da linha de status para o visor da logo, alinhado a direita (mesma direcao do "MSX2/MSX2+/TurboR" e do "Created by...", borda direita x 455).
+    Posicao proposta: x 389..455, y 37 (a ultima linha do visor, a mesma do "Reality Adlib Tracker v0.3 - Moonsound OPL4 card", que termina em x ~352: sem sobreposicao).
+    Cor: azul claro (BLL) como hoje, sobre o fundo preto do visor. make_ui_player.py (pagina 0): remover o texto da linha de status e desenha-lo no visor.
+    Efeito no #65: a linha de status perde o "F1 for help"; a suposicao (1) do #65 sobre "F1 for help" deixa de valer.
+
+#67 (PENDENTE, aguarda "processar") PLAYER: o lugar que o "F1 for help" ocupava na linha de status (x 392..459, ja liberado pelo #66) passa a mostrar o MODO de reproducao: texto "MODE" em letras BRANCAS sobre fundo AZUL ESCURO (indice 8).
+    SUPOSICOES: (1) o campo e um botao de 68 px com o texto "MODE: xxxx" (10 letras = 60 px, centralizado), onde xxxx = NONE / SEQ / SHUF conforme a tecla M do LOADER (pmode 0/1/2);
+    (2) o aviso "SEQ"/"SHUF" que hoje aparece no visor da logo (y 28, x 287) fica redundante e sai (ui_flags continua com PAUSED e MUTED);
+    (3) como o #65 deixa a linha branca, o campo azul escuro destaca-se dela. Se o MODE deve ser so a palavra "MODE" fixa (sem o valor), avisar.
+    ui.c: ui_flags desenha o campo; make_ui_player.py: fundo azul escuro fixo no fundo da pagina 0.
+#67 suposicao (1) CONFIRMADA pelo usuario ("1"): o campo mostra "MODE: NONE/SEQ/SHUF". (2) e (3) seguem como marcadas, sem objecao.
+
+BLOCO RADGFX #61 a #67 PROCESSADO
+ #61 LOADER: rodape ganhou "M Mode". #62 PLAYER: botoes do rodape 1 px acima (y 198..209). #63 numeros "1"/"2" centralizados pelos pixels reais do glifo na caixa 13x9.
+ #64 F3 "PREVIOUS" / F4 "NEXT": SEQ segue a lista; SHUF: F4 sorteia, F3 volta a musica tocada antes (1 nivel; prevp em main.c); sem modo as teclas nao fazem nada e os botoes ficam cinza
+     (ui_flags os acende). loader_pick(cur, how) ganhou how=2 (anterior). Escolha manual de canal removida (painel segue so o canal que tocou).
+ #65 linha de status: fundo branco, nome preto, rotulos azul escuro (indice 8), valores vermelho (indice 14). #66 "F1 for help" no visor da logo (x 389, y 37). #67 campo "MODE: NONE/SEQ/SHUF" branco sobre azul escuro (x 392..458).
+ Build: RADGFX.COM 19006 B, RADGFX.HI 3711 B (<4096), dados ate 787Ch (<8000h); RADGFX.UI 36526 B.
+ MEDIDO/VISTO (openMSX, copia do HD): radgfx_f34.tcl: F4 sem modo = continua HILLZONE; SEQ: F4 -> KABOOM, F3 -> HILLZONE; SHUF: F4 sorteou KABOOM, F3 voltou a HILLZONE (capturas out\f34_*.png).
+ Regressao FM (HILLZONE): ver linha abaixo. NAO feito: vazamento 16x/jitter nesta versao, MSX real, LOADER visto so no preview. Contraste do vermelho (5,0,0) sobre branco: legivel na captura.
+
+RELEASE R03_0.3 CRIADA (pedido do usuario): RELEASES\R03_0.3 = RADGFX.COM/.HI/.UI (os mesmos gravados no HD), LEIAME.TXT (com SHA-256), LICENSE_MSXGL.md, MODULOS\ (3 capturas), FONTES_0.3.zip.
+ Capturas feitas com FERRAMENTAS\radgfx_rel.tcl. Anotado no LEIAME: ponto isolado visto na ajuda F1 (nao investigado); jitter/vazamento medidos antes de #61-#67. R01 e R02 intactas.

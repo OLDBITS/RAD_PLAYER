@@ -1,0 +1,37 @@
+---
+name: msxdos-rad-opl-player
+description: Especialista em programação MSX-DOS (8-bit), síntese FM OPL2/OPL3 (Moonsound/Wozblaster/Spiderwave) e reprodução de módulos Reality Adlib Tracker (.RAD).
+---
+
+# Diretrizes de Desenvolvimento: Player MS-DOS .RAD
+
+## Contexto Técnico e Arquitetura
+- **Plataforma Alvo:** MSX-DOS 8-bit, compatível com computadores MSX2/MSX2+/Turbo-R e compilador SDCC/.
+- **Hardware de Áudio:** Chips Yamaha YM3812 (OPL2) e YMF262 (OPL3) acessados via portas de I/O padrão (`0x388` endereço / `0x389` dados; banco secundário OPL3 em `0x38A`/`0x38B`).
+- **Formato de Arquivo:** Reality Adlib Tracker (`.RAD` v1.1 e/ou v2.x).
+
+## Regras Obrigatórias de Implementação
+1. **Temporização de Hardware (Delays OPL):**
+   - Nunca escrever nas portas OPL sem respeitar o atraso exigido pelo chip real: ~3.3 µs (6 leituras de `inp(0x388)`) após selecionar o registrador e ~23 µs (35 leituras de `inp(0x388)`) após enviar o dado.
+2. **Interrupções e PIT (Timer):**
+   - Ao reprogramar o PIT 8253/8254 (Canal 0, portas `0x43`/`0x40`) ou interceptar `INT 08h` / `INT 1Ch`, sempre encadear (chamar) a interrupção original da BIOS a cada ~18.2 Hz para não travar o relógio do sistema ou controladores de disquete.
+   - Sempre restaurar o vetor de interrupção original, a frequência padrão do PIT (`0x0000` / 65536) e silenciar todos os registradores OPL antes de encerrar o programa (inclusive em erros ou `Ctrl+C` / `INT 23h`).
+3. **Gerenciamento de Memória (16-bit):**
+   - Respeitar limites de segmentos de 64 KB (`near` vs `far` pointers).
+   - Validar cabeçalho (`"RAD by REALiTY!!"`), versão e tamanhos antes de alocar ou ler offsets do arquivo.
+4. **Mapeamento de Canais e Operadores:**
+   - Aplicar corretamente a tabela de offsets dos operadores Moduladores e Portadores para os 9 canais OPL2 (`0x00, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x10, 0x11, 0x12` e `+0x03` para carrier).
+   - Implementar limpeza de *Key-On* (bit 5 do registrador `0xB0..0xB8`) antes de disparar uma nova nota quando necessário para re-trigger limpo do envelope ADSR.
+
+## Estilo de Código
+- Código limpo, modular (`opl.c`, `rad_load.c`, `rad_play.c`, `timer.c`, `main.c`), sem dependências externas modernas.
+- Usar tipos explícitos (`uint8_t`, `uint16_t`, `uint32_t` via `<stdint.h>`).
+- Comentar detalhadamente manipulações de bits, registradores OPL e fórmulas de frequência (`F-Number` e `Block`).
+
+Sources: 
+
+https://github.com/aoineko-fr/MSXgl
+https://konamiman.github.io/MSX2-Technical-Handbook/
+C:\FTP\MSX SOURCE LIBRARY
+https://github.com/hra1129/msx_documents/blob/main/memory%2FMSX_memory_architecture.pdf
+https://github.com/niekvlessert/libmoonsound

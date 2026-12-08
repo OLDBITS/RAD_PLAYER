@@ -1,0 +1,15 @@
+RESERVA - gancho H.TIMI (nao usado). Escrito na etapa 4, MEDIDO e REJEITADO.
+
+Por que nao serve como esta:
+ - MSX-DOS 2 System Specification, 2.5 "Interrupts": ao entrar uma interrupcao NAO se refaz a paginacao da RAM;
+   a rotina (via H.TIMI/H.KEYI) pode ver QUALQUER segmento nas paginas 0, 1 e 2 e so pode assumir a pagina 3.
+   Para tocar RAM nessas paginas ela precisa habilitar o slot e paginar o segmento, e desfazer antes de voltar.
+ - Durante chamadas ao DOS o kernel ocupa a pagina 0 (codigo) e a pagina 2 (dados) (spec 1.x e 2.3.1).
+ - Medido no openMSX: com codigo/dados em 4000h-BCFFh (paginas 1-2) o gancho nunca disparou e variaveis na pagina 2
+   mudavam de valor conforme o instante da amostra (valores do kernel).
+
+Para fazer certo (futuro): codigo + estado do player + OPL na PAGINA 3 (C000h-D7FFh na maquina do usuario: ~6 KB uteis,
+a TPA termina em D806h) e, na ISR, salvar/paginar/restaurar o segmento da mapper que guarda a musica (ver MAPPER_ESTUDO.TXT).
+
+Arquivos: crt0_hi.s (stub que relocaliza a imagem para 4000h), timerisr.s (entrada do gancho com troca de pilha).
+O .COM atual usa polling do JIFFY (FC9Eh) no laco principal: ver src\timer.c.
